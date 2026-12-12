@@ -203,7 +203,8 @@ export function ReportPage({
           rel="noreferrer"
         >
           <strong>
-            Project goal <ArrowUpRight size={13} />
+            {r.goal.file === "GitHub" ? "Repository context" : "Project goal"}{" "}
+            <ArrowUpRight size={13} />
           </strong>{" "}
           {r.goal.objective}
         </a>

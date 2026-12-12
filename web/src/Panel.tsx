@@ -31,6 +31,7 @@ import {
   type Report,
 } from "./data";
 import { summary } from "./ReportPage";
+import { LocalMilestone, RemoveMilestone } from "./LocalMilestone";
 import { LinkDecision, PullRow, targetName, type Vote } from "./Plan";
 
 type Props = {
@@ -44,6 +45,7 @@ type Props = {
   match: (n: number, target: string) => void;
   selectRepo: (name: string, connected?: boolean) => void;
   back?: () => void;
+  planChanged: (message: string) => void;
   showReport: (daily: boolean, brief: boolean) => void;
 };
 function Link({ href, children }: { href: string; children: ReactNode }) {
@@ -316,6 +318,7 @@ export function Panel(props: Props) {
     history: "Report history",
     share: "Share report",
     guide: "Reading your report",
+    addMilestone: "Add a local milestone",
     pr: "Pull request",
     task: "Planned work",
     goal: "Milestone",
@@ -364,6 +367,13 @@ export function Panel(props: Props) {
           )}
         </DialogDescription>
         <div className="drawerBody">
+          {view.kind === "addMilestone" && (
+            <LocalMilestone
+              r={r}
+              done={props.planChanged}
+              cancel={() => open()}
+            />
+          )}
           {view.kind === "connected" && <Connected {...props} />}
           {view.kind === "brief" && <Brief {...props} />}
           {view.kind === "repos" && <Repositories {...props} />}
@@ -480,16 +490,25 @@ export function Panel(props: Props) {
                     {l.target} · {targetName(r, l.target)}
                   </strong>
                   <p>{l.reason}</p>
-                  <Link
-                    href={
-                      l.target.startsWith("#")
-                        ? github + "/issues/" + l.target.slice(1)
-                        : r.milestones.find((m) => m.id === l.target)?.source ||
-                          github
-                    }
-                  >
-                    Open source
-                  </Link>
+                  {l.target.startsWith("local:") ? (
+                    <button
+                      className="plainLink"
+                      onClick={() => open({ kind: "goal", id: l.target })}
+                    >
+                      View local milestone
+                    </button>
+                  ) : (
+                    <Link
+                      href={
+                        l.target.startsWith("#")
+                          ? github + "/issues/" + l.target.slice(1)
+                          : r.milestones.find((m) => m.id === l.target)
+                              ?.source || github
+                      }
+                    >
+                      Open source
+                    </Link>
+                  )}
                   <LinkDecision l={l} vote={vote} />
                 </div>
               ))}
@@ -562,11 +581,16 @@ export function Panel(props: Props) {
           )}
           {m && (
             <>
-              <Link href={m.source}>{m.id} · View goal</Link>
+              {m.state === "local" ? (
+                <span className="pill neutral">Local milestone</span>
+              ) : (
+                <Link href={m.source}>{m.id} · View goal</Link>
+              )}
               <h3>{m.name}</h3>
               <p>{m.criterion}</p>
               <h4>
                 {m.merged.length} merged · {m.pending.length} open
+                {m.direct?.length ? " · " + m.direct.length + " direct" : ""}
               </h4>
               {r.groups
                 .filter((g) => g.ids.some((k) => m.merged.includes(k)))
@@ -576,11 +600,14 @@ export function Panel(props: Props) {
                     {g.detail || g.title}
                   </p>
                 ))}
-              {sources([...m.merged, ...m.pending])}
+              {sources([...m.merged, ...m.pending, ...(m.direct || [])])}
               <p>
                 A merge records progress. Verification and rollout need separate
                 evidence.
               </p>
+              {vote && m.state === "local" && (
+                <RemoveMilestone r={r} id={m.id} done={props.planChanged} />
+              )}
             </>
           )}
           {view.kind === "history" && (
@@ -679,9 +706,12 @@ export function Panel(props: Props) {
               </p>
               <h4>Check the plan</h4>
               <p>
-                Open Planned vs shipped to trace a task to a PR. A proposed link
-                is excluded until confirmed. Unlinking leaves the underlying
-                work visible. Corrections stay local and can be undone.
+                Planned vs shipped reads GitHub milestones and project plan
+                files. Add milestone starts a private plan from an issue or
+                outcome. Choose a name and a verifiable criterion, then
+                optionally link the cited changes. A proposed link is excluded
+                until confirmed. Unlinking leaves the underlying work visible.
+                Corrections stay local and can be undone.
               </p>
               <p>
                 GitHub titles, references and commit notes provide the evidence

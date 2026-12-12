@@ -10,7 +10,11 @@ from .periods import calendar, span
 
 def outcomes(groups, milestones):
     """Consolidate complementary changes only where all share an accepted milestone."""
-    membership = {k: m for m in milestones for k in m["merged"]}
+    membership = {}
+    for m in milestones:
+        for k in m["merged"] + m.get("direct", []):
+            # A local plan must not replace an explicit upstream association.
+            membership.setdefault(k, m)
     result = {}
     for i, g in enumerate(groups):
         parent = membership.get(g["ids"][0])
@@ -45,11 +49,17 @@ def personal_events(r):
             if c["author"] != viewer or c["sha"] in seen or c["at"] > r["asOf"]:
                 continue
             seen.add(c["sha"])
-            activity.append(dict(
-                day=str(local(c["at"], r["zone"])), id=p["id"],
-                kind="prCommit", title=f"#{p['number']} · {c['title']}",
-                author=viewer, url=c["url"], at=c["at"],
-            ))
+            activity.append(
+                {
+                    "day": str(local(c["at"], r["zone"])),
+                    "id": p["id"],
+                    "kind": "prCommit",
+                    "title": f"#{p['number']} · {c['title']}",
+                    "author": viewer,
+                    "url": c["url"],
+                    "at": c["at"],
+                }
+            )
     return sorted(activity, key=lambda e: e["at"], reverse=True)
 
 
@@ -197,10 +207,11 @@ def project(r, period=None, scope="all"):
             )
         )
     milestones = []
-    for m in r["goal"]["milestones"]:
+    for m in r["goal"]["milestones"] + r.get("localMilestones", []):
         ids = [p["id"] for p in merged if m["id"] in linked[p["id"]]]
         pending = [p["id"] for p in opened if m["id"] in linked[p["id"]]]
-        milestones.append(dict(m, merged=ids, pending=pending))
+        direct = [e["id"] for e in changes if e["id"] in m.get("direct", [])]
+        milestones.append(dict(m, merged=ids, pending=pending, direct=direct))
     # Use one classification for a change across both cadences. A daily
     # summary may describe the same change using different words.
     weekly = r["briefs"].get("allweekly-" + monday(start), {})
@@ -257,7 +268,9 @@ def project(r, period=None, scope="all"):
         groups=groups,
         distribution=labels,
         stats=stats,
-        teamChanges=sum(included(e["at"]) for e in work(r["events"])) if scope == "mine" else len(changes),
+        teamChanges=sum(included(e["at"]) for e in work(r["events"]))
+        if scope == "mine"
+        else len(changes),
         importedCommits=commits,
         categoryIds=by_category,
         outcomes=outcomes(groups, milestones),
@@ -265,7 +278,9 @@ def project(r, period=None, scope="all"):
         planIds=[p["id"] for p in prs if p["id"] in author_prs],
         # Earlier snapshots kept only a global warning. A raw group marks
         # the selection that actually fell back, even in those snapshots.
-        alerts=brief.get("alerts", r["alerts"] if any(g.get("raw") for g in groups) else []),
+        alerts=brief.get(
+            "alerts", r["alerts"] if any(g.get("raw") for g in groups) else []
+        ),
         receipts=[r["receipts"][i] for i in brief["receipts"]],
         sync=dict(
             calls=r["calls"],
@@ -335,9 +350,15 @@ def markdown(view):
             lines.append(f"- {plain(detail)} " + ", ".join(refs))
     lines.extend(["", "## Planned vs shipped", plain(view["goal"]["objective"])])
     for m in view["milestones"]:
-        lines.append(
-            f"- [{plain(m['name'])}]({m['source']}) · {count(len(m['merged']), 'merged PR')} · {len(m['pending'])} open"
+        name = plain(m["name"])
+        label = (
+            f"{name} (local)" if m["state"] == "local" else f"[{name}]({m['source']})"
         )
+        lines.append(
+            f"- {label} · {count(len(m['merged']), 'merged PR')} · {len(m['pending'])} open"
+        )
+        for identifier in m["direct"]:
+            lines.append(f"  - [{identifier[1:9]}]({evidence[identifier]['url']})")
     for t in view["issues"]:
         lines.append(
             f"- [{plain(t['title'])}]({t['url']}) · {t['status']} "

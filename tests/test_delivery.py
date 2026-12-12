@@ -377,10 +377,18 @@ def test_participation_does_not_transfer_ownership(source):
 
     def shared_work(route, **kw):
         if route in ("/pulls/4/commits", "/pulls/6/commits"):
-            return [dict(sha="shared", author={"login": "alice"}, parents=[],
-                         html_url="https://example.com/shared",
-                         commit={"message": "Added a regression test",
-                                 "committer": {"date": "2026-12-11T04:10:00Z"}})]
+            return [
+                {
+                    "sha": "shared",
+                    "author": {"login": "alice"},
+                    "parents": [],
+                    "html_url": "https://example.com/shared",
+                    "commit": {
+                        "message": "Added a regression test",
+                        "committer": {"date": "2026-12-11T04:10:00Z"},
+                    },
+                }
+            ]
         return pages(route, **kw)
 
     fake.pages = shared_work
@@ -415,4 +423,102 @@ def test_unlinked_display_name_cannot_impersonate_github_login(source):
     snapshot = delivery.sync(db, model=Model())
     assert reports.project(snapshot)["stats"]["direct"] == 1
     assert reports.project(snapshot, scope="mine")["stats"]["direct"] == 0
-    assert all("c1" not in g["ids"] for g in reports.project(snapshot, scope="mine")["groups"])
+    assert all(
+        "c1" not in g["ids"] for g in reports.project(snapshot, scope="mine")["groups"]
+    )
+
+
+def test_local_plan_scope_evidence_refresh_and_history(client, source):
+    _, db = source
+    before = client.get("/api/report").json()
+    draft = {
+        "version": before["version"],
+        "name": "Activity refresh",
+        "criterion": "A new PR appears after the next sync.",
+        "evidence": ["p4", "c1"],
+    }
+    create = "/api/milestones"
+
+    def save(**changes):
+        return client.post(create, json=draft | changes, headers=HEADERS)
+
+    assert client.post(create, json=draft).status_code == 403
+    assert save(evidence=["p6"]).status_code == 422  # still a draft PR
+    assert save(evidence=["cUnknown"]).status_code == 422
+    assert save(criterion="  ").status_code == 422
+    saved = save()
+    assert saved.status_code == 200
+    assert save().status_code == 409
+    plan = client.get("/api/report").json()
+    goal = plan["milestones"][-1]
+    assert (
+        goal["state"] == "local"
+        and goal["merged"] == ["p4"]
+        and goal["direct"] == ["c1"]
+    )
+    assert plan["stats"] == before["stats"]
+    assert len(before["milestones"]) == 1
+    assert save(version=plan["version"]).status_code == 422
+    assert "Activity refresh (local)" in client.get("/api/export").text
+    assert client.get("/api/report?scope=mine").json()["milestones"][-1]["merged"] == []
+    quiet = client.get("/api/report?period=daily-2026-12-12").json()
+    assert quiet["milestones"][-1]["direct"] == []
+    assert "Activity refresh" not in str(plan["goal"])
+    local_id = goal["id"]
+    assert (
+        client.post(
+            "/api/match",
+            json={"pr": 6, "target": local_id, "version": plan["version"]},
+            headers=HEADERS,
+        ).status_code
+        == 200
+    )
+
+    class Inspect(Model):
+        def infer(self, db, prompt, source, validate):
+            assert "Activity refresh" not in str(source)
+            return super().infer(db, prompt, source, validate)
+
+    synced = delivery.sync(db, model=Inspect())
+    refreshed = reports.project(synced)["milestones"][-1]
+    assert refreshed["merged"] == ["p4"] and refreshed["pending"] == ["p6"]
+    assert refreshed["direct"] == ["c1"]
+    other = deepcopy(synced)
+    other["repo"] = "Another/repo"
+    with db:
+        store.publish(db, other, "test")
+    assert not store.snapshot(db, "Another/repo")["localMilestones"]
+
+    def remove(target):
+        return client.post(
+            f"/api/milestones/{target}/remove",
+            json={"version": synced["version"]},
+            headers=HEADERS,
+        )
+
+    assert remove("GH-1").status_code == 409
+    assert remove(local_id).status_code == 200
+    assert len(client.get("/api/report").json()["milestones"]) == 1
+    assert len(store.snapshot(db, NAME, plan["version"])["localMilestones"]) == 1
+    assert not delivery.sync(db, model=Inspect())["localMilestones"]
+
+
+def test_repo_with_no_plan_keeps_optional_local_goals_unlinked(source):
+    fake, db = source
+    pages = fake.pages
+    fake.pages = lambda route, **kw: (
+        [] if route in ("/milestones", "/issues") else pages(route, **kw)
+    )
+    snapshot = delivery.sync(db, model=Model())
+    assert not snapshot["goal"]["milestones"]
+    store.local_milestone(
+        db,
+        NAME,
+        snapshot["version"],
+        name="Check imports",
+        criterion="An empty repository shows an empty report.",
+    )
+    report = reports.project(store.snapshot(db, NAME))
+    assert len(report["milestones"]) == 1
+    assert not report["milestones"][0]["merged"]
+    assert all(not g["milestone"] for g in report["outcomes"])

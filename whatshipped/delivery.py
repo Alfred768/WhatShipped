@@ -235,7 +235,10 @@ def briefs(db, model, r, phase):
                         for e in batch
                     )
             r["briefs"][scope + key] = dict(
-                groups=groups, summary=" ".join(summaries), receipts=receipts, alerts=alerts
+                groups=groups,
+                summary=" ".join(summaries),
+                receipts=receipts,
+                alerts=alerts,
             )
 
 

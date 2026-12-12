@@ -5,7 +5,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-from .source import digest, utc
+from .source import clean, digest, utc
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -116,7 +116,12 @@ def publish(db, report, kind):
         )
     }
     issues = {i["number"]: i for i in report["issues"]}
-    goals = {m["id"]: m for m in report["goal"]["milestones"]}
+    # Read inside the publication transaction. A concurrent sync must keep
+    # local decisions but never send private plan text to the summarizer.
+    report["localMilestones"] = get(db, "milestones/" + repo) or []
+    goals = {
+        m["id"]: m for m in report["goal"]["milestones"] + report["localMilestones"]
+    }
     manual = {}
     for pr, revision, target in db.execute(
         "SELECT pr,revision,target FROM matches WHERE repo=?", (repo,)
@@ -178,7 +183,13 @@ def match(db, repo, version, number, target):
             raise LookupError
         p = next((x for x in report["prs"] if x["number"] == number), None)
         targets = {f"#{i['number']}": i for i in report["issues"]}
-        targets.update({m["id"]: m for m in report["goal"]["milestones"]})
+        targets.update(
+            {
+                m["id"]: m
+                for m in report["goal"]["milestones"]
+                + report.get("localMilestones", [])
+            }
+        )
         if (
             not p
             or target not in targets
@@ -186,23 +197,7 @@ def match(db, repo, version, number, target):
         ):
             raise LookupError
         obj = targets[target]
-        db.execute(
-            "INSERT OR IGNORE INTO matches VALUES(?,?,?,?)",
-            (repo, number, p["head"], target),
-        )
-        key = digest([link_key(repo, p, target, obj, False), "manual"])
-        db.execute(
-            "INSERT INTO reviews(repo,link,action,reason,at,reviewer,snapshot) VALUES(?,?,?,?,?,?,?)",
-            (
-                repo,
-                key,
-                "confirm",
-                "Manually linked",
-                utc(),
-                report["viewer"] or "local reviewer",
-                version,
-            ),
-        )
+        confirm_match(db, report, p, obj, target)
         return publish(db, report, "Review · manual link")
 
 
@@ -232,3 +227,74 @@ def review(db, repo, version, link, action, reason):
             ),
         )
         return publish(db, report, "Review · " + action)
+
+
+def confirm_match(db, report, p, obj, target):
+    repo, version = report["repo"], report["version"]
+    db.execute(
+        "INSERT OR IGNORE INTO matches VALUES(?,?,?,?)",
+        (repo, p["number"], p["head"], target),
+    )
+    key = digest([link_key(repo, p, target, obj, False), "manual"])
+    db.execute(
+        "INSERT INTO reviews(repo,link,action,reason,at,reviewer,snapshot) VALUES(?,?,?,?,?,?,?)",
+        (
+            repo,
+            key,
+            "confirm",
+            "Manually linked",
+            utc(),
+            report["viewer"] or "local reviewer",
+            version,
+        ),
+    )
+
+
+def local_milestone(
+    db, repo, version, *, name="", criterion="", evidence=(), remove=None
+):
+    """Edit a repository-local plan, keeping every previous snapshot intact."""
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        report = snapshot(db, repo)
+        if not report or report["version"] != version:
+            raise LookupError
+        key = "milestones/" + repo
+        items = get(db, key) or []
+        if remove is not None:
+            kept = [m for m in items if m["id"] != remove]
+            if len(kept) == len(items):
+                raise LookupError
+            put(db, key, kept)
+            return publish(db, report, "Removed local milestone")
+
+        title = clean(" ".join(name.split()), 140)
+        criterion = clean(" ".join(criterion.split()), 360)
+        if not title or not criterion:
+            raise ValueError("Enter a milestone name and acceptance criterion.")
+        if any(
+            m["name"].casefold() == title.casefold()
+            for m in items + report["goal"]["milestones"]
+        ):
+            raise ValueError("This milestone name is already in use.")
+        selected = set(evidence)
+        eligible = {
+            e["id"] for e in report["events"] if e["kind"] in ("merged", "direct")
+        }
+        if not selected.issubset(eligible):
+            raise ValueError("Select changes from the current repository snapshot.")
+        # A colon cannot occur in a repository-defined milestone ID.
+        target = f"local:{version}"
+        milestone = {
+            "id": target,
+            "name": title,
+            "criterion": criterion,
+            "source": "",
+            "state": "local",
+            "direct": sorted(k for k in selected if k.startswith("c")),
+        }
+        put(db, key, items + [milestone])
+        for p in report["prs"]:
+            if p["id"] in selected:
+                confirm_match(db, report, p, milestone, target)
+        return publish(db, report, "Created local milestone")

@@ -43,6 +43,8 @@ export type Goal = {
   id: string;
   name: string;
   criterion: string;
+  state: string;
+  direct: string[];
   source: string;
   merged: string[];
   pending: string[];
@@ -168,6 +170,7 @@ export type View =
         | "connected"
         | "imports"
         | "repos"
+        | "addMilestone"
         | "guide"
         | "history"
         | "sync"

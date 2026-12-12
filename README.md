@@ -9,6 +9,20 @@ What changed this week, which project goals did it support, and what is still op
 
 A merge establishes that code reached the default branch. A release, a successful test run and a completed milestone each require additional evidence.
 
+## Whose work is this?
+
+A repository URL selects a public data source. The server reads the account from GitHub’s authenticated user endpoint at sync time. **My work** shows that login and the share of changes attributed to it during the selected period. The two views can match on a single-author project. They filter the same public repository and confer no team permissions. An account with no activity gets an empty personal report.
+
+A merge belongs to the PR author. Direct commits use the GitHub login, with unlinked Git display names excluded from personal totals. Reviews and commits to others’ PRs count as participation. A commit shared between PRs appears once in that activity. The personal AI brief covers mainline work. Participation is listed separately with links. A repository can contain work outside the imported window.
+
+## Where milestones come from
+
+GitHub milestones are repository records that can be assigned to issues and PRs. The app also loads a versioned plan from `objectives.json` or `docs/GOALS.json`. M1, M2 and M3 are [this project's own identifiers](objectives.json). Without a plan file, the repository description or name provides context. The importer does not infer a roadmap from the README.
+
+A PR can reference a milestone directly, inherit one from a linked issue, or carry an explicit `Goal: M1` line. DeepSeek can suggest a missing association to a known public target. Suggested links require confirmation.
+
+In **Planned vs shipped → Add milestone**, start from an open issue, an unassigned outcome or a blank form. Edit the name and define a testable acceptance criterion. Optionally attach the supporting changes, then save locally. An issue title provides a starting point only. The plan stays in the repository’s local history, outside GitHub and the model prompt. Local milestones are labeled in shared reports. Removing one keeps past snapshots. A later sync can still report work with no milestone.
+
 ## Run locally
 
 Use Git, GitHub CLI, uv and Node.js 24 with npm. The installer uses Python 3.13 through uv. Sign in to GitHub CLI once with `gh auth login` if needed. The app has no separate login. Keep it on the loopback interface.
@@ -54,6 +68,18 @@ On Dec 12, 2026, the project snapshot for Dec 7–13 in New York contained 7 PR 
 **OpenAI Codex** implemented the collector, FastAPI service, SQLite history, model integration, UI, tests and documentation with that direction. It also checked the running dashboard against the repository. **DeepSeek** is the runtime summarizer and can propose issue or milestone matches. The implementation keeps those proposals separate from accepted links. Neither the dashboard nor the Git commit author alone establishes how much of a change was written by a human.
 
 The first prototype used Progress and required a diff analysis step before a change could be summarized. The current version runs independently. The optional `check-deepseek.command` diagnostic uses selected patch functions on public PR #12 and sends sampled lines to the model only when explicitly run. A failure there cannot block reporting. [Third-party credits](THIRD_PARTY.md) describe the reuse boundaries.
+
+## Feedback that changed the design
+
+| Observation | Decision | Evidence |
+| --- | --- | --- |
+| A downloaded report could not reflect a later merge. | Keep repository snapshots and refresh through a running service. | [Live reports and delivery tracking](https://github.com/Alfred768/WhatShipped/pull/13) |
+| The week label looked like a single day of work. | Show the date range and let a reader select any day, including days with no activity. | [Calendar controls](web/src/Workspace.tsx) |
+| Team and personal reports looked identical on one project. | Name the GitHub identity and separate participation from delivery. | [Issue #14](https://github.com/Alfred768/WhatShipped/issues/14) |
+| A second repository had no project plan. | Let the reader draft a milestone and choose supporting evidence. | [Issue #15](https://github.com/Alfred768/WhatShipped/issues/15) |
+| One invalid daily answer put a warning on a healthy weekly report. | Show the fallback warning only for the affected selection. | [Issue #16](https://github.com/Alfred768/WhatShipped/issues/16) |
+
+These observations came from the project owner’s walkthrough and integration checks. The regression suite uses isolated test data for multi-author and error cases.
 
 ## Verification and limits
 

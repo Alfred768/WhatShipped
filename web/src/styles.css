@@ -1880,3 +1880,48 @@ button.outcomeLine:hover,
     transition: none !important;
   }
 }
+
+.planTools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.planTools button {
+  font-size: 13px;
+  min-height: 32px;
+}
+.draftForm label {
+  display: block;
+  margin-top: 14px;
+}
+.draftForm select {
+  width: 100%;
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  font-weight: 400;
+  background: white;
+  text-overflow: ellipsis;
+}
+.draftForm textarea {
+  height: 92px;
+  margin-top: 8px;
+  font: inherit;
+  font-weight: 400;
+  padding: 10px 12px;
+}
+.draftForm label.attachEvidence {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.draftForm input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  accent-color: var(--brand);
+}
