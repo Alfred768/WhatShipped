@@ -1,0 +1,336 @@
+"""One projection for the dashboard and its Markdown export."""
+
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta
+from statistics import median
+
+from .delivery import local, monday, work
+from .periods import calendar, span
+
+
+def outcomes(groups, milestones):
+    """Consolidate complementary changes only where all share an accepted milestone."""
+    membership = {k: m for m in milestones for k in m["merged"]}
+    result = {}
+    for i, g in enumerate(groups):
+        parent = membership.get(g["ids"][0])
+        rollup = parent and all(membership.get(k) == parent for k in g["ids"])
+        row = result.setdefault(
+            parent["id"] if rollup else i,
+            dict(
+                title=parent["name"] if rollup else g["title"],
+                milestone=parent["id"] if rollup else "",
+                ids=[],
+                parts=[],
+            ),
+        )
+        row["ids"].extend(g["ids"])
+        row["parts"].append(g)
+    return sorted(result.values(), key=lambda row: not bool(row["milestone"]))
+
+
+def project(r, period=None, scope="all"):
+    zone = r["zone"]
+    today = local(r["asOf"], zone)
+    period = period or "weekly-" + monday(today)
+    kind, start, end = calendar(period)
+    if (
+        (kind == "weekly" and start.weekday())
+        or str(start) < r["start"]
+        or start > today
+    ):
+        raise ValueError("Select an imported date and start weeks on Monday.")
+    if scope == "mine" and not r["viewer"]:
+        raise ValueError("Sign in to GitHub CLI to use My work.")
+    cutoff = min(today, end)
+
+    def day(at):
+        return local(at, zone)
+
+    def included(at):
+        return at and start <= day(at) <= cutoff
+
+    def visible(author):
+        return scope == "all" or author == r["viewer"]
+
+    events = [e for e in r["events"] if included(e["at"]) and visible(e["author"])]
+    changes = work(events)
+    # PR openings and commit objects are separate import records. Never add
+    # the corresponding merge event again when counting mainline outcomes.
+    openings = [e for e in events if e["kind"] == "opened"]
+    commits = [
+        {k: c[k] for k in ("sha", "title", "at", "author", "url", "direct")}
+        for c in r["mainline"]
+        if included(c["at"]) and visible(c["author"])
+    ]
+    brief = r["briefs"].get(scope + period, dict(summary="", groups=[], receipts=[]))
+    prs = []
+    author_prs = set()
+    for p in r["prs"]:
+        if day(p["created"]) > cutoff:
+            continue
+        after = p["closed"] and day(p["closed"]) > cutoff
+        state = "open" if after else p["state"]
+        if not visible(p["author"]) and not any(e["id"] == p["id"] for e in events):
+            continue
+        if state in ("closed", "merged") and not after and not included(p["closed"]):
+            continue
+        if visible(p["author"]):
+            author_prs.add(p["id"])
+        prs.append(
+            dict(
+                p,
+                state=state,
+                merged=None if after else p["merged"],
+                result=None if after else p["result"],
+                closed=None if after else p["closed"],
+                commits=[c for c in p["commits"] if day(c["at"]) <= cutoff],
+                reviews=[v for v in p["reviews"] if day(v["at"]) <= cutoff],
+            )
+        )
+    merged = [
+        p
+        for p in prs
+        if p["base"] == r["branch"] and p["merged"] and p["id"] in author_prs
+    ]
+    opened = [
+        p for p in prs if p["state"] in ("draft", "open") and p["id"] in author_prs
+    ]
+    times = [
+        (
+            datetime.fromisoformat(p["merged"]) - datetime.fromisoformat(p["created"])
+        ).total_seconds()
+        for p in merged
+    ]
+    stats = dict(
+        imported=len(openings) + len(commits),
+        created=len(openings),
+        commits=len(commits),
+        changes=len(changes),
+        merged=len(merged),
+        direct=sum(e["kind"] == "direct" for e in changes),
+        open=len(opened),
+        seconds=median(times) if times else None,
+        reviews=sum(e["kind"] == "review" for e in events),
+    )
+
+    # An issue's milestone follows its accepted issue link. A separate PR
+    # assignment or explicit goal tag stays independent of the issue.
+    issue_goals = {
+        f"#{i['number']}": i["goal"]
+        for i in r["issues"]
+        if i["goal"] and day(i["created"]) <= cutoff
+    }
+    linked = {}
+    for p in prs:
+        if p["id"] not in author_prs:
+            continue
+        accepted = {
+            link["target"] for link in p["links"] if link["decision"] == "confirm"
+        }
+        explicit = {p["assigned"], p["tags"].get("goal")}
+        accepted.update(
+            link["target"]
+            for link in p["links"]
+            if link["decision"] == "linked"
+            and (link["target"].startswith("#") or link["target"] in explicit)
+        )
+        veto = {link["target"] for link in p["links"] if link["decision"] == "reject"}
+        inherited = {issue_goals[k] for k in accepted if k in issue_goals}
+        linked[p["id"]] = accepted | (inherited - veto)
+    tasks = []
+    for i in r["issues"]:
+        if day(i["created"]) > cutoff:
+            continue
+        matching = [p for p in prs if "#" + str(i["number"]) in linked.get(p["id"], [])]
+        closed = i["closed"] and day(i["closed"]) <= cutoff
+        if not matching and (
+            closed
+            and not included(i["closed"])
+            or scope == "mine"
+            and r["viewer"] not in i["assignees"]
+        ):
+            continue
+        landed = any(p in merged for p in matching)
+        status = (
+            ("Merged" if closed else "Merged · issue open")
+            if landed
+            else (
+                "Closed · no merge in period"
+                if closed
+                else "In progress"
+                if any(p in opened for p in matching)
+                else "Planned"
+            )
+        )
+        tasks.append(
+            dict(
+                i,
+                state="closed" if closed else "open",
+                status=status,
+                prs=[p["id"] for p in matching],
+            )
+        )
+    milestones = []
+    for m in r["goal"]["milestones"]:
+        ids = [p["id"] for p in merged if m["id"] in linked[p["id"]]]
+        pending = [p["id"] for p in opened if m["id"] in linked[p["id"]]]
+        milestones.append(dict(m, merged=ids, pending=pending))
+    # Use one classification for a change across both cadences. A daily
+    # summary may describe the same change using different words.
+    weekly = r["briefs"].get("allweekly-" + monday(start), {})
+    categories = {
+        k: g["category"]
+        for g in weekly.get("groups", [])
+        if not g.get("raw")
+        for k in g["ids"]
+    }
+    by_category = defaultdict(list)
+    groups = []
+    for g in brief["groups"]:
+        for k in g["ids"]:
+            by_category[categories.get(k, g["category"])].append(k)
+        types = {categories.get(k, g["category"]) for k in g["ids"]}
+        groups.append(
+            dict(g, category=next(iter(types)) if len(types) == 1 else "Mixed")
+        )
+    labels = {k: len(v) for k, v in by_category.items()}
+    series = []
+    first = start - timedelta(days=start.weekday())
+    for offset in range(7):
+        d = first + timedelta(days=offset)
+        counts = Counter(
+            e["kind"]
+            for e in r["events"]
+            if e["day"] == str(d) and visible(e["author"])
+        )
+        series.append(
+            dict(
+                day=str(d),
+                future=d > today,
+                merged=counts["merged"],
+                direct=counts["direct"],
+                other=sum(counts.values()) - counts["merged"] - counts["direct"],
+            )
+        )
+    return dict(
+        repo=r["repo"],
+        branch=r["branch"],
+        viewer=r["viewer"],
+        head=r["head"],
+        version=r["version"],
+        zone=zone,
+        today=str(today),
+        first=r["start"],
+        period=period,
+        span=span(period),
+        scope=scope,
+        asOf=r["asOf"],
+        goal=r["goal"],
+        milestones=milestones,
+        issues=tasks,
+        prs=prs,
+        events=events,
+        series=series,
+        summary=brief["summary"],
+        groups=groups,
+        distribution=labels,
+        stats=stats,
+        importedCommits=commits,
+        categoryIds=by_category,
+        outcomes=outcomes(groups, milestones),
+        openIds=[p["id"] for p in opened],
+        planIds=[p["id"] for p in prs if p["id"] in author_prs],
+        alerts=r["alerts"],
+        receipts=[r["receipts"][i] for i in brief["receipts"]],
+        sync=dict(
+            calls=r["calls"],
+            tokens=r["tokens"],
+            hits=r["hits"],
+            finished=r["finished"],
+            model=r["model"],
+            updated=r["updated"],
+            branches=r["branches"],
+            totalPrs=len(r["prs"]),
+            commits=len(r["mainline"]),
+        ),
+    )
+
+
+def plain(value):
+    """Treat untrusted repository and AI text as inline text in a shareable report."""
+    import html
+
+    value = html.escape(" ".join(value.split()), quote=False)
+    for char in ("\\", "[", "]", "*", "`", "|"):
+        value = value.replace(char, "\\" + char)
+    return value
+
+
+def markdown(view):
+    stats = view["stats"]
+    scope = view["viewer"] if view["scope"] == "mine" else "All contributors"
+
+    def count(n, noun):
+        return f"{n} {noun}" + ("" if n == 1 else "s")
+
+    lines = [
+        f"# {view['repo']} · {view['span']}",
+        f"{scope} · {view['zone']} · As of {view['asOf']}",
+        "",
+        plain(view["summary"])
+        or (
+            "See the source records below."
+            if stats["changes"]
+            else "No mainline changes in this period."
+        ),
+        "",
+        f"{count(stats['imported'], 'imported record')} ({count(stats['created'], 'PR opening')} and {count(stats['commits'], 'first-parent commit')})",
+        "",
+        " · ".join(
+            [
+                count(stats["changes"], "mainline change"),
+                count(stats["merged"], "merged PR"),
+                count(stats["direct"], "direct commit"),
+                count(stats["open"], "open PR"),
+            ]
+        ),
+    ]
+    if stats["seconds"] is not None:
+        lines.append(f"Median time to merge · {stats['seconds']:g} seconds")
+    evidence = {e["id"]: e for e in work(view["events"])}
+    for group in view["outcomes"]:
+        lines.extend(["", "## " + plain(group["title"])])
+        for g in group["parts"]:
+            detail = g["detail"] or g["title"]
+            refs = []
+            for k in g["ids"]:
+                e = evidence[k]
+                label = "#" + k[1:] if k.startswith("p") else k[1:9]
+                refs.append(f"[{label}]({e['url']}) · {plain(e['author'])}")
+            lines.append(f"- {plain(detail)} " + ", ".join(refs))
+    lines.extend(["", "## Planned vs shipped", plain(view["goal"]["objective"])])
+    for m in view["milestones"]:
+        lines.append(
+            f"- [{plain(m['name'])}]({m['source']}) · {count(len(m['merged']), 'merged PR')} · {len(m['pending'])} open"
+        )
+    for t in view["issues"]:
+        lines.append(
+            f"- [{plain(t['title'])}]({t['url']}) · {t['status']} "
+            + ", ".join("#" + k[1:] for k in t["prs"])
+        )
+    if view["openIds"]:
+        lines.extend(["", "## Open pull requests"])
+    for p in view["prs"]:
+        if p["id"] in view["openIds"]:
+            lines.append(
+                f"- [#{p['number']} {plain(p['title'])}]({p['url']}) · {p['state']}"
+            )
+    other = [e for e in view["events"] if e["kind"] not in ("merged", "direct")]
+    if other:
+        lines.extend(["", "## Other activity"])
+    for e in other:
+        lines.append(f"- {e['kind']} · [{plain(e['title'])}]({e['url']})")
+    return "\n".join(
+        lines + ["", "Merge status does not establish production availability."]
+    )

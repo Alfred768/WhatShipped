@@ -1,0 +1,26 @@
+{
+  "project": "Alfred768/WhatShipped",
+  "branch": "main",
+  "timezone": "America/New_York",
+  "objective": "Give engineering leads a weekly update they can substantiate, correct and share without reading every PR.",
+  "milestones": [
+    {
+      "id": "M1",
+      "name": "Trace claims to the underlying change",
+      "criterion": "Every reported capability has a navigable source range, a PR and any linked work item.",
+      "next": "Inspect the cited lines and resolve coverage gaps."
+    },
+    {
+      "id": "M2",
+      "name": "Keep corrections across rebuilds",
+      "criterion": "A rejected link stays rejected for unchanged evidence while the work remains visible.",
+      "next": "Reject a suggestion and regenerate the same period."
+    },
+    {
+      "id": "M3",
+      "name": "Refresh the report from GitHub",
+      "criterion": "An unseen merge appears with an evidence-backed explanation after the next successful sync.",
+      "next": "Compare the new PR, model receipt and published report."
+    }
+  ]
+}

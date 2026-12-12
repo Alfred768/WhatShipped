@@ -1,0 +1,349 @@
+"""Exercise GitHub → report → local decisions with deterministic, isolated inputs."""
+
+from contextlib import closing
+from copy import deepcopy
+
+import pytest
+from fastapi.testclient import TestClient
+
+from whatshipped import collector, delivery, reports, server, store
+from whatshipped.repository import identify, repo_name
+
+URL = "http://127.0.0.1:8787"
+HEADERS = {"Origin": URL, "X-WhatShipped": "1"}
+NAME = store.settings()["project"]
+START = "2026-12-12T01:00:00Z"
+END = "2026-12-12T01:00:09Z"
+NOW = "2026-12-12T15:30:00Z"
+
+
+class GitHub:
+    """Two commits are PR-associated, one is direct. A draft is still open."""
+
+    def __init__(self):
+        self.include_second = True
+        self.owner = NAME
+        self.public = True
+
+    def get(self, route, **kw):
+        if route == "":
+            return dict(
+                full_name=self.owner,
+                visibility="public",
+                private=not self.public,
+                default_branch="main",
+                description="Show evidence",
+            )
+        if route == "/user":
+            return {"login": "alice"}
+        if route.startswith("/contents/"):
+            raise RuntimeError("GitHub HTTP 404")
+        raise AssertionError(route)
+
+    def pages(self, route, **kw):
+        if route == "/branches":
+            return [
+                {"name": k, "commit": {"sha": "3" if self.include_second else "2"}}
+                for k in ["main", "old", "dev", "docs"]
+            ]
+        if route == "/milestones":
+            return [
+                dict(
+                    number=1,
+                    title="Review a report",
+                    state="open",
+                    description="Check links",
+                    html_url="https://example.com/m1",
+                )
+            ]
+        if route == "/issues":
+            return [
+                dict(
+                    number=n,
+                    title=f"Task {n}",
+                    html_url=f"https://example.com/issues/{n}",
+                    state="open",
+                    created_at=START,
+                    closed_at=None,
+                    updated_at=END,
+                    assignees=[{"login": "alice"}],
+                    milestone={"number": 1} if n == 1 else None,
+                )
+                for n in (1, 3)
+            ]
+        if route == "/pulls":
+            return [
+                dict(
+                    number=n,
+                    user={"login": "bob" if n == 4 else "alice"},
+                    title=f"Change {n}",
+                    head={"ref": "work", "sha": f"a{n}"},
+                    base={"ref": "main"},
+                    body="Fixes #1" if n == 2 else "",
+                    html_url=f"https://example.com/pull/{n}",
+                    draft=n == 6,
+                    state="open" if n == 6 else "closed",
+                    created_at=START,
+                    updated_at=END,
+                    closed_at=END if n != 6 else None,
+                    merged_at=END if n != 6 else None,
+                    merge_commit_sha={2: "2", 4: "3", 6: None}[n],
+                )
+                for n in (2, 4, 6)
+                if (self.include_second or n != 4) and (kw["state"] != "open" or n == 6)
+            ]
+        if route.endswith("/reviews"):
+            if route == "/pulls/4/reviews":
+                return [
+                    dict(
+                        id=8,
+                        user={"login": "alice"},
+                        submitted_at=START,
+                        state="APPROVED",
+                        html_url="https://example.com/review",
+                    )
+                ]
+            return []
+        if route == "/commits/1/pulls":
+            return []
+        if route.endswith("/commits"):
+            return [
+                dict(
+                    sha=str(n),
+                    html_url=f"https://example.com/commit/{n}",
+                    author={"login": "bob" if n == 3 else "alice"},
+                    commit={"message": f"Commit {n}", "committer": {"date": END}},
+                    parents=[{"sha": str(n - 1)}],
+                )
+                for n in ([3, 2, 1] if self.include_second else [2, 1])
+                if route == "/commits"
+            ]
+        raise AssertionError(route)
+
+
+class Model:
+    key = "test"
+    last_error = None
+    selected = "mock"
+    calls = hits = tokens = 0
+    latest = {"mode": "test"}
+    invalid = False
+
+    def infer(self, db, prompt, source, validate):
+        self.calls += 1
+        assert "lines" not in source and "patch" not in str(source)
+        groups = []
+        suggestions = []
+        for item in source["changes"]:
+            groups.append(
+                dict(
+                    title=item["title"],
+                    detail="Added a report.",
+                    category="Feature",
+                    ids=[item["id"]],
+                )
+            )
+            if item["title"] == "Change 4":
+                suggestions.append(
+                    {"id": item["id"], "target": "GH-1", "reason": "Check links."}
+                )
+        if self.invalid:
+            groups[0]["ids"] = [999]
+        return validate(
+            dict(
+                summary="The team added a report.",
+                groups=groups,
+                suggestions=suggestions,
+            )
+        )
+
+
+@pytest.fixture
+def source(tmp_path, monkeypatch):
+    monkeypatch.setenv("WS_HOME", str(tmp_path))
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "")
+    fake = GitHub()
+    monkeypatch.setattr(collector, "GitHub", lambda cfg: fake)
+    monkeypatch.setattr(collector, "utc", lambda: NOW)
+    with closing(store.database()) as db:
+        yield fake, db
+
+
+@pytest.fixture
+def client(source):
+    delivery.sync(source[1], model=Model())
+    with TestClient(server.create(False), base_url=URL) as c:
+        yield c
+
+
+def test_refresh_finds_new_pr_without_double_counting(source):
+    fake, db = source
+    fake.include_second = False
+    before = delivery.sync(db, model=Model())
+    assert reports.project(before)["stats"]["merged"] == 1
+    fake.include_second = True
+    after = delivery.sync(db, model=Model())
+    assert after["updated"] == [4]
+    x = reports.project(after)
+    assert x["stats"] == dict(
+        imported=6,
+        created=3,
+        commits=3,
+        changes=3,
+        merged=2,
+        direct=1,
+        open=1,
+        seconds=9,
+        reviews=1,
+    )
+    assert x["openIds"] == ["p6"]
+    assert x["milestones"][0]["merged"] == ["p2"]
+    assert x["series"][4]["merged"] == 2 and x["series"][0]["merged"] == 0
+    assert x["issues"][0]["status"] == "Merged · issue open"
+    assert reports.project(after, "daily-2026-12-07")["stats"]["imported"] == 0
+    assert reports.project(after, "daily-2026-12-11")["stats"] == x["stats"]
+    assert reports.project(after, "daily-2026-12-12")["stats"]["open"] == 1
+    assert (
+        reports.project(store.snapshot(db, NAME, before["version"]))["stats"]["merged"]
+        == 1
+    )
+
+
+def test_personal_report_counts_reviews_separately(client):
+    x = client.get("/api/report?scope=mine").json()
+    assert x["stats"]["merged"] == 1 and x["stats"]["reviews"] == 1
+    assert "p4" not in x["planIds"]
+    md = client.get("/api/export?scope=mine").text
+    assert "alice" in md and "APPROVED" in md and "https://example.com/pull/4" not in md
+    assert client.get("/api/report?period=weekly-2026-12-09").status_code == 422
+    assert client.get("/api/report?period=daily-2026-12-13").status_code == 422
+    assert client.get("/api/report?repo=Other/Example").status_code == 404
+
+
+def test_review_persists_and_recomputes_both_views(client, source):
+    _, db = source
+    orig = client.get("/api/report").json()
+    key = next(p for p in orig["prs"] if p["id"] == "p4")["links"][0]["key"]
+
+    def vote(v, action):
+        return client.post(
+            "/api/review",
+            json={"version": v, "key": key, "action": action},
+            headers=HEADERS,
+        )
+
+    assert vote(orig["version"], "confirm").status_code == 200
+    assert vote(orig["version"], "reject").status_code == 409
+    merged = client.get("/api/report?period=daily-2026-12-11").json()
+    assert set(merged["outcomes"][0]["ids"]) == {"p2", "p4"}
+    assert "2 merged PRs" in client.get("/api/export").text
+    assert vote(merged["version"], "reject").status_code == 200
+    replay = reports.project(delivery.sync(db, model=Model()))
+    assert replay["stats"] == orig["stats"]
+    assert replay["milestones"][0]["merged"] == ["p2"]
+    assert (
+        next(p for p in replay["prs"] if p["id"] == "p4")["links"][0]["decision"]
+        == "reject"
+    )
+    assert vote(replay["version"], "undo").status_code == 200
+    again = client.get("/api/report").json()
+    assert (
+        next(p for p in again["prs"] if p["id"] == "p4")["links"][0]["decision"]
+        == "suggested"
+    )
+
+
+def test_manual_link_undo_and_isolation(client, source):
+    _, db = source
+    v = client.get("/api/status").json()["version"]
+    payload = {"pr": 6, "target": "#3", "version": v}
+    assert client.post("/api/match", json=payload).status_code == 403
+    assert (
+        client.post(
+            "/api/match", json=dict(payload, target="#999"), headers=HEADERS
+        ).status_code
+        == 409
+    )
+    assert client.post("/api/match", json=payload, headers=HEADERS).status_code == 200
+    new = delivery.sync(db, model=Model())
+    assert reports.project(new)["issues"][1]["status"] == "In progress"
+    key = new["prs"][0]["links"][0]["key"]
+    assert (
+        client.post(
+            "/api/review",
+            headers=HEADERS,
+            json={"key": key, "version": new["version"], "action": "undo"},
+        ).status_code
+        == 200
+    )
+    assert client.get("/api/report").json()["issues"][1]["status"] == "Planned"
+    other = deepcopy(new)
+    other["repo"] = "Another/repo"
+    with db:
+        store.publish(db, other, "test")
+    assert not store.snapshot(db, "Another/repo")["prs"][0]["links"]
+
+
+def test_invalid_model_never_hides_work(source):
+    _, db = source
+    model = Model()
+    model.invalid = True
+    result = reports.project(delivery.sync(db, model=model))
+    assert result["alerts"] and not result["summary"]
+    assert result["stats"]["changes"] == len(result["groups"]) == 3
+    assert all(g["raw"] for g in result["groups"])
+
+
+def test_repository_and_reference_rules():
+    assert repo_name("https://github.com/a/b.git") == "a/b"
+    for s in ["https://example.com/a/b", "a/..", "a/b?ref=foo", "a/b/c", "--help"]:
+        with pytest.raises(ValueError):
+            repo_name(s)
+    fake = GitHub()
+    fake.public = False
+    with pytest.raises(ValueError):
+        identify(NAME, fake)
+    assert collector.references(
+        "Closes #1. acme/other#21 and acme/demo#33 https://github.com/acme/demo/issues/99",
+        "acme/demo",
+    ) == {1, 33, 99}
+
+
+def test_unlinking_an_issue_removes_only_its_inherited_goal(client):
+    view = client.get("/api/report").json()
+    pr = next(p for p in view["prs"] if p["number"] == 2)
+    key = next(link["key"] for link in pr["links"] if link["target"] == "#1")
+    res = client.post(
+        "/api/review",
+        headers=HEADERS,
+        json=dict(version=view["version"], key=key, action="reject"),
+    )
+    assert res.status_code == 200
+    updated = client.get("/api/report").json()
+    assert updated["milestones"][0]["merged"] == []
+    assert updated["stats"]["merged"] == 2
+    assert updated["issues"][0]["prs"] == []
+
+
+def test_public_repository_switch(client, monkeypatch):
+    monkeypatch.setattr(server, "identify", lambda name: {"full_name": name})
+    starts = []
+    monkeypatch.setattr(
+        server.Worker, "start", lambda self: starts.append(self.cfg["project"])
+    )
+    assert (
+        client.post(
+            "/api/repositories",
+            json=dict(name="https://github.com/sample/demo.git"),
+            headers=HEADERS,
+        ).status_code
+        == 200
+    )
+    assert starts == ["sample/demo"]
+    assert [row["repo"] for row in client.get("/api/repositories").json()] == [
+        NAME,
+        "sample/demo",
+    ]
+    assert client.get("/api/report?repo=sample/demo").status_code == 404
+    assert client.get("/api/status?repo=sample/demo").json()["version"] == 0
+    assert client.get("/api/report").json()["repo"] == NAME

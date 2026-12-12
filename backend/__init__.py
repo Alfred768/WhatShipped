@@ -1,1 +1,0 @@
-"""WhatShipped local reporting service."""

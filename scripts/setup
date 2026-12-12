@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 077
+unset GIT_DIR GIT_WORK_TREE DEEPSEEK_API_KEY
+export UV_CACHE_DIR="$PWD/.runtime/uv-cache" npm_config_cache="$PWD/.runtime/npm-cache"
+mkdir -p .runtime
+for cmd in git uv node npm; do
+  command -v "$cmd" >/dev/null || { echo "Missing dependency $cmd" >&2; exit 1; }
+done
+uv sync --python 3.13 --frozen --no-dev
+npm ci --prefix web --no-fund --no-audit
+npm run build --prefix web
