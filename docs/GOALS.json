@@ -1,0 +1,28 @@
+[
+  {
+    "id": "M1",
+    "name": "Traceable weekly report",
+    "criterion": "Open a report claim and locate its supporting change at the recorded Git revision.",
+    "keywords": [
+      "source",
+      "evidence",
+      "citation",
+      "report",
+      "history"
+    ],
+    "check": "test_pinned_evidence"
+  },
+  {
+    "id": "M2",
+    "name": "Reviewable milestone links",
+    "criterion": "Reject a proposed link and regenerate the report without losing the underlying work.",
+    "keywords": [
+      "decision",
+      "review",
+      "correction",
+      "reject",
+      "feedback"
+    ],
+    "check": "test_rejection_survives_regeneration"
+  }
+]

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Use the normal checkout in clones. Some workspaces reserve the .git path.
+set -eu
+cd "$(dirname "$0")/.."
+if test -d .whatshipped/history; then
+    exec git --git-dir="$PWD/.whatshipped/history" --work-tree="$PWD" "$@"
+fi
+exec git "$@"
