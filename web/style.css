@@ -112,3 +112,7 @@ textarea{width:100%;height:65vh}
 @media(max-width:710px){.nav{height:60px}.brand{font-size:19px}.identity a,.divider{display:none}.page{padding:24px 0 18px}.tools{flex-wrap:wrap}.tools .outline{padding-inline:10px;font-size:12.5px}.layout{grid-template-columns:100%;margin-top:15px}.brief{padding:19px}.brief p{max-width:100%;font-size:16px}.art{display:none}.detail{padding:22px 17px}.feed,aside .card{padding-inline:19px}.choices button,.outline,.solid{min-height:40px}footer{padding-bottom:40px}.meta{font-size:12px;gap:6px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media print{header,.tools,.reviews,footer,.art,.notice,.foot button{display:none}.layout{display:block}.card,.brief{border:0;box-shadow:none;padding:8px 0;background:white}.brief p,.brief h2{max-width:100%;color:#141b2c}article,.milestone{break-inside:avoid}.page{padding:10px 0}.wrap{width:100%}}
+
+pre .cited{background:#334a72;color:#fff;display:inline-block;min-width:100%}
+pre .cited i{color:#d9e6ff}
+.detail .fine{color:var(--muted)}

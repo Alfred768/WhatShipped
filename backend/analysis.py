@@ -126,7 +126,7 @@ def analyze(db, snapshot, draft=None):
         observations.extend(items)
     goals=snapshot["goals"]
     cards=[]
-    if observations and model and not offline:
+    if observations and model and not offline and all(o["quote"] for o in observations):
         try:
             output,key=live(db,model,GROUP,dict(observations=observations,goals=goals),usage)
             validate_groups(output["cards"],observations,goals)
@@ -143,8 +143,9 @@ def analyze(db, snapshot, draft=None):
             # Never apply a saved synthesis to a partial set or changed observation.
             if not set(ids).issubset(left) or any(not by_id[k]["quote"] for k in ids):
                 continue
-            if any(by_id[k]["summary"] not in [o["summary"] for o in draft.get("observations",{}).get(
-                changes[by_id[k]["change"]]["sha"],[])] for k in ids):
+            if any({field:by_id[k][field] for field in ("summary", "clip", "quote")}
+                   not in draft.get("observations",{}).get(changes[by_id[k]["change"]]["sha"],[])
+                   for k in ids):
                 continue
             card=dict(saved)
             if not goals:

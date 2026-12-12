@@ -53,5 +53,16 @@
     "author": "Alfred768",
     "issue_title": "Export a portable weekly report without reviewer decisions",
     "opened": "2026-12-12T01:13:24Z"
+  },
+  {
+    "local": "d9a13cd7dbcbb4d80d287e0cb595eb56ec4cfaa4",
+    "sha": "b41f97ad6b6fa3faf0ad51ceedfe7488bed20c24",
+    "title": "Exercise source integrity and correction persistence",
+    "pr": 12,
+    "issue": 11,
+    "merged": "2026-12-12T01:17:53Z",
+    "author": "Alfred768",
+    "issue_title": "Exercise source integrity and correction persistence",
+    "opened": "2026-12-12T01:17:19Z"
   }
 ]

@@ -38,14 +38,18 @@ export function summary(r:Report){
 export function exportText(r:Report){
   const lines=["WhatShipped · "+period(r)+" UTC",r.repo+" · "+r.mode,summary(r),""]
   for(const c of r.cards){
-    lines.push(nameOf(r,category(r,c))+" · "+c.authors.join(", "),c.title,c.body)
-    for(const x of evidence(r,c)){
+    const changes=evidence(r,c)
+    const merged=changes.length>0&&changes.every(x=>x.links.some(l=>l.kind==="Pull request"))
+    lines.push(nameOf(r,category(r,c))+" · "+(merged?"Merged":"In code")+" · "+c.authors.join(", "),c.title,c.body)
+    if(category(r,c)==="pending")lines.push("Suggested milestone · "+nameOf(r,c.candidate)+" · "+(c.why||"Review required"))
+    for(const x of changes){
       const clips=x.clips.map(s=>s.url||s.sha.slice(0,12)+" "+s.path+"#L"+s.start+"-L"+s.end)
       lines.push(...clips,...x.links.map(l=>l.url))
     }
     lines.push("")
   }
   for(const g of r.goals)lines.push(g.name+" · "+g.status+" · "+g.delta+" · "+g.reason)
+  if(r.changes.some(x=>x.origin))lines.push("Gaoyi Wu defined the product and acceptance criteria. Codex implemented the original six changes.")
   lines.push("", "Main at "+(r.head||"unknown")+". Selected excerpts only. Production release unconfirmed.",...r.warnings)
   return lines.join("\n")
 }

@@ -26,7 +26,9 @@ def main():
     shell = ROOT / "dist" / "index.html"
     if not shell.exists():
         parser.error("Build the app first with npm run build.")
-    with closing(database()) as db:
+    # A portable export should never change the dashboard's latest report or decisions.
+    with closing(database(":memory:")) as db, closing(database()) as source:
+        source.backup(db)
         reports = [build(db, args.start, args.end)]
         if args.include_prior_week:
             start = date.fromisoformat(args.start)

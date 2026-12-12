@@ -198,3 +198,17 @@ def test_failed_run_does_not_invent_regression(collected):
     checks = {"sha":collected["head"], "results":{g["check"]:"failed"}}
     result = report.assessment(g, g, collected["changes"], checks, collected["head"])
     assert result["status"] == "Needs attention" and result["delta"] == "No measured change"
+
+
+def test_portable_export_keeps_latest_report(db, tmp_path, monkeypatch):
+    from backend import export
+    import sys
+    original = report.build(db, *PERIOD)
+    (tmp_path/"dist").mkdir()
+    (tmp_path/"dist"/"index.html").write_text('<script id="snapshots" type="application/json">[]</script>')
+    monkeypatch.setattr(export, "ROOT", tmp_path)
+    monkeypatch.setattr(export, "database", lambda path=None: history.database(path or tmp_path/"state.db"))
+    monkeypatch.setattr(sys, "argv", ["export", "--start", PERIOD[0], "--end", PERIOD[1], "--include-prior-week"])
+    export.main()
+    assert report.get(db)["id"] == original["id"]
+    assert db.execute("SELECT COUNT(*) FROM reports").fetchone()[0] == 1

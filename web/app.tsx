@@ -9,6 +9,7 @@ import {type Report,type Decision,type Card,period,category,evidence,summary,exp
 const snapshots: Report[]=JSON.parse(document.getElementById('snapshots')!.textContent!)
 const offline=snapshots.length>0
 const repo='https://github.com/Alfred768/WhatShipped'
+const firstWeek=['2026-12-07','2026-12-12'] as const
 const uniq=<T,>(xs:T[])=>[...new Set(xs)]
 const key='whatshipped.review.v1'
 function cached(report:Report):Report{
@@ -37,16 +38,16 @@ function Drawer({report:r,panel,close,generate}:{report:Report;panel:Panel;close
           {x.links.map(l=><a className="pr" href={l.url} key={l.url} target="_blank" rel="noreferrer">{l.kind} #{l.number} · {l.title} <ArrowUpRight size={14}/></a>)}
           {x.note&&<details><summary><FileText size={15}/>{x.item} · Project note</summary><p>{x.note}</p></details>}
           {r.observations.filter(o=>o.change===x.id&&c.members.includes(o.id)).map(o=><p className="obs" key={o.id}>{o.summary}</p>)}
-          {x.clips.map((s,i)=><details key={i} open={i===0}>
+          {x.clips.map((s,i)=><details key={i} open={i===(r.observations.find(o=>o.change===x.id&&c.members.includes(o.id))?.clip??0)}>
             <summary><FileCode size={15}/>{s.path} · L{s.start}–{s.end}</summary>
-            <pre>{s.text.split('\n').map((line,n)=><span key={n}><i>{s.start+n}</i>{line}{'\n'}</span>)}</pre>
+            <pre>{s.text.split('\n').map((line,n)=><span className={r.observations.some(o=>o.change===x.id&&c.members.includes(o.id)&&o.clip===i&&o.quote&&line.includes(o.quote))?'cited':''} key={n}><i>{s.start+n}</i>{line}{'\n'}</span>)}</pre>
             {s.url&&<a href={s.url} target="_blank" rel="noreferrer">View on GitHub <ArrowSquareOut size={14}/></a>}
           </details>)}
         </section>)}
-        <p className="fine">Only selected changed lines are shown. A code excerpt alone cannot prove deployment.</p></>}
+        <p className="fine">Highlighted text marks a cited line. Only selected changed lines are shown. A code excerpt alone cannot prove deployment.</p></>}
       {panel.type==='about'&&<><h2 id="drawer-title">Report details</h2>
         <p>{r.repo} · main · {r.head?.slice(0,9)??'No revision'} · UTC</p>
-        <h3>Scope</h3><p>Selected main-branch changes from {period(r)}. The collection uses bounded excerpts, first-parent history and linked work items. Production availability is unconfirmed.</p>
+        <h3>Scope</h3><p>Selected main-branch changes from {period(r)}. The collection uses selected excerpts, first-parent history and linked work items. Setup, archive and maintenance commits marked as context are excluded. Production availability is unconfirmed.</p>
         <h3>{r.mode}</h3>
         <p>{r.mode.includes('Saved')?'Codex prepared the saved observations and groups from this project’s own changes. Each quote is checked against a pinned source. ':''}
         {offline?'This portable report rebuilds from saved data. Reviews stay in this browser.':'The local service stores review decisions in SQLite. New model calls require a configured local model.'}</p>
@@ -63,7 +64,8 @@ function Drawer({report:r,panel,close,generate}:{report:Report;panel:Panel;close
         <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget); generate(String(f.get('start')),String(f.get('end')))}}><p>Up to 31 days, in UTC. A period with no changes will have an empty report.</p>
         <label>From<input required name="start" type="date" defaultValue={r.start}/></label>
         <label>Through<input required name="end" type="date" defaultValue={r.end}/></label>
-        <button className="solid">Generate report</button></form>}</>}
+        <button className="solid">Generate report</button>
+        <button className="option" type="button" onClick={()=>generate(...firstWeek)}>Replay the original build week <ArrowRight/></button></form>}</>}
       {panel.type==='copy'&&<><h2 id="drawer-title">Copy this report</h2><textarea readOnly ref={el=>{if(el)el.select()}} value={exportText(r)}/></>}
     </div></dialog>
 }
@@ -119,7 +121,7 @@ function App(){
     return <article key={c.key}><div className="box"><Icon size={22} weight="duotone"/></div><div>
       <div className="tags"><span className={'chip '+(isMerged?'merged':'')}>{isMerged?'Merged':'In code'}</span><span className={cat==='pending'?'amber':''}>{nameOf(r,cat)}</span></div>
       <h3><button className="headline" onClick={()=>open(c)}>{c.title}</button></h3><p>{c.body}</p>
-      <div className="spread foot"><span>{c.authors.join(', ')}</span><button onClick={()=>open(c)}><Paperclip size={15}/>{items.length} {items.length===1?'source':'sources'} <ArrowRight size={14}/></button></div>
+      <div className="spread foot"><span>{c.authors.join(', ')}{items.every(x=>x.origin)&&!c.authors.includes('OpenAI Codex')?' · Implemented by Codex':''}</span><button onClick={()=>open(c)}><Paperclip size={15}/>{items.length} {items.length===1?'source':'sources'} <ArrowRight size={14}/></button></div>
     </div></article>
   }
   return <>
@@ -127,7 +129,7 @@ function App(){
     <div className="row actions"><button className="quiet" onClick={info} aria-label="Report details"><Info size={18}/><span>Report details</span></button><button onClick={copy} className="solid"><Copy size={17}/>Copy report</button></div>
   </div></header>
   <main className="wrap">
-    <div className="spread page"><div><h1>Weekly delivery report</h1><div className="meta"><GitBranch size={16}/>main<span>·</span>{r.changes.length} changes{prCount>0&&<><span>·</span><GitPullRequest size={15}/>{prCount} merged {prCount===1?'PR':'PRs'}</>}<span>·</span>{r.mode}</div></div>
+    <div className="spread page"><div><h1>Weekly delivery report</h1><div className="meta"><GitBranch size={16}/>main<span>·</span>{r.changes.length} {r.changes.length===1?'change':'changes'}{prCount>0&&<><span>·</span><GitPullRequest size={15}/>{prCount} merged {prCount===1?'PR':'PRs'}</>}<span>·</span>{r.mode}</div></div>
     <div className="row tools"><button className="outline" onClick={()=>show({type:'dates'})}><CalendarBlank size={16}/>{period(r)}<CaretDown size={12}/></button>
     <button className="outline" disabled={busy} onClick={()=>generate()}><ArrowsClockwise size={16}/>{busy?'Working…':offline?'Rebuild report':'Generate report'}</button></div></div>
     {error&&<p role="alert" className="error">{error}</p>}
@@ -139,14 +141,15 @@ function App(){
       {filter!=='all'?<button className="quiet" onClick={()=>setFilter('all')}>Show all <X/></button>:<span>{matches.length} {matches.length===1?'update':'updates'}</span>}</div>
       {related.map(entry)}
       {other.length>0&&<><h2 className="sub">Other contributions</h2>{other.map(entry)}</>}
-      {matches.length===0&&<p className="empty">No contributions here. Select another period or remove the milestone filter.</p>}
+      {matches.length===0&&<p className="empty">No contributions here. Select another period or remove the milestone filter.
+        {!offline&&!r.cards.length&&<button className="option" onClick={()=>generate(...firstWeek)}>Replay the original build week <ArrowRight/></button>}</p>}
     </div>
     <aside>
       <section className="card goals"><h2><Flag weight="duotone" size={20}/>Milestones</h2>
         {r.goals.length===0&&<p>No milestones defined for this period.</p>}
         {r.goals.map(g=><button className={'milestone '+(filter===g.id?'selected':'')} key={g.id} onClick={()=>setFilter(filter===g.id?'all':g.id)} aria-pressed={filter===g.id}>
           <span className="spread goal-name">{g.name}<ArrowUpRight size={15}/></span>
-          <span className={g.result==='passed'?'good':'amber'}>{g.result==='passed'?<CheckCircle weight="fill" size={16}/>:<Clock size={15}/>}{g.status}</span>
+          <span className={g.result==='passed'?'good':'amber'}>{g.result==='passed'?<CheckCircle weight="fill" size={16}/>:<Clock size={15}/>}{g.status} · {g.delta}</span>
           <span className="criterion">{g.criterion}</span>
         </button>)}
       </section>
