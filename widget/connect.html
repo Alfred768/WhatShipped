@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<title>WhatShipped · Local setup</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf3f3;color:#182f35;font:15px/1.5 system-ui}main{width:min(92%,460px);margin:8vh auto;background:white;border:1px solid #d6e3e0;border-radius:16px;padding:30px}
+small{color:#006d63;letter-spacing:1.4px;font-weight:700}h1{font-size:26px;letter-spacing:-.8px;margin:16px 0 8px}
+p{color:#51686d;margin:4px 0 12px}label,input,button{display:block;width:100%}label{margin:20px 0 6px;font-weight:600}
+input,button{font:inherit;border-radius:8px;border:1px solid #adbec2;padding:10px 12px}
+button{background:#056e66;color:white;font-weight:600;border:none;cursor:pointer;margin:22px 0 12px}button:disabled{opacity:.55}#notice{color:#a04419}a{color:#056e66}footer{font-size:13px;margin-top:20px}p.hint{font-size:13px;margin-top:6px}
+</style></head>
+<body><main><small>WHATSHIPPED / LOCAL SETUP</small><h1>Connect your reports</h1>
+<p>Sign in as <b>manager</b> on this Mac. On first use, choose a new local password.</p>
+<form id="form" autocomplete="off">
+<label for="password">Local manager password</label>
+<input id="password" type="password" minlength="10" maxlength="96" required autocomplete="current-password">
+<p class="hint">At least 10 characters. This is separate from your DeepSeek account.</p>
+<label for="key">DeepSeek API key · optional</label>
+<input id="key" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false">
+<p class="hint">Held in memory until this service stops. With a key, selected public code, issue text and project notes are sent to DeepSeek for analysis. Leaving it blank keeps the current model setting.</p>
+<button>Open reports →</button><p id="notice" role="alert"></p>
+</form><footer>Alfred768/WhatShipped · 127.0.0.1</footer></main>
+<script src="/ws-assets/connect.js"></script></body></html>

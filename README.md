@@ -1,109 +1,65 @@
 # WhatShipped
 
-**What changed this week, who contributed, and which claims can a manager check?**
+A local, single-repository reporting tool for engineering leads. It reads this project's own merged PRs, groups related changes into capabilities and proposes links to milestones. Each claim opens onto the code used to support it.
 
-WhatShipped turns its own development history into an interactive weekly report. Six merged pull requests become five updates. A manager can open a claim, read the code behind it, correct a proposed milestone link and copy the revised brief.
+**What does “shipped” mean here?** The observable event is a merge into the configured branch. Production deployment, passing tests, impact and milestone completion require separate evidence. A confirmed link means a reviewer accepts the relationship to the goal.
 
-**[Download the interactive report](https://github.com/Alfred768/WhatShipped/raw/refs/heads/main/demo/index.html)** · [Walkthrough](docs/WALKTHROUGH.md) · [Who did what](#who-did-what) · [Run from source](#run-from-source)
+## What comes from Progress?
 
-Save the HTML file and open it in a browser. Everything needed to read and review the snapshot is inside the file. GitHub links require a connection. The portable copy uses a saved Codex draft and browser-local decisions. A fresh download contains no submitted reviews.
+| Surface or service | Implementation |
+| --- | --- |
+| Login, header, navigation, localization, themes, report list, Markdown detail | The original [Progress web application](https://github.com/jukanntenn/progress/tree/b50ad1e29fd5a8d9f84be5a0de1082fd7e8d590c/web/src/routes), built from its pinned checkout |
+| Git mirror and range diff, FastAPI lifecycle, user authentication, report storage and read APIs | Progress modules called directly in [pipeline.py](whatshipped/pipeline.py) and [server.py](whatshipped/server.py) |
+| Local setup, Sync GitHub, objective, milestone counts, clickable bar chart, capability cards, evidence and review actions | Custom [WhatShipped extension](widget/widget.js). The server adds a script and stylesheet to the built HTML. The extension inserts its panel above the native report page. |
+| PR and issue collection, analysis, grouping, validation, report text, human decisions | The [WhatShipped backend](whatshipped). It writes daily and weekly Markdown into Progress's Report model. The native dashboard renders those records. |
 
-## Try one decision
+The project installs [Progress](https://github.com/jukanntenn/progress/tree/b50ad1e29fd5a8d9f84be5a0de1082fd7e8d590c) locally. Its source stays in a separate checkout. Two other projects informed the design. [PR-Agent](https://github.com/The-PR-Agent/pr-agent/blob/c5af43a14fc9830574e37edce3b7a85a31d68555/pr_agent/algo/pr_processing.py) informed bounded diff context and coverage reporting. [gitreflect](https://github.com/jingyanjiang/gitreflect/tree/0af14f8c239b6879f18ddeeb3dd123731068e475) informed time windows and hints from nearby edits. Neither is imported or run.
 
-1. Open **Managers can trace a weekly update back to code**. [PR #2](https://github.com/Alfred768/WhatShipped/pull/2) captures source lines and [PR #8](https://github.com/Alfred768/WhatShipped/pull/8) renders them. The first capability needs both changes.
-2. Under **Review suggested link**, consider whether an offline meeting copy belongs to the traceability milestone. Click **Reject**. The summary changes and the capability moves to **Other contributions**.
-3. Click **Rebuild report**. The rejected link stays out, and the source remains available. **Undo** restores the suggestion. **Confirm** groups the work under the proposed milestone without changing the check result.
-4. Open **Report details** for the local test evidence. **Copy report** preserves the source references and the release caveat.
+## Run locally
 
-## How the requirement changed
+Use Git, uv, Node 24 or later and npm. The installer gets Python 3.13 through uv and builds the pinned Progress frontend with pnpm. Run from a trusted project checkout.
 
-I started with a question from a [search engineering role](https://jobs.ebayinc.com/us/en/job/R0077548/Software-Engineer-2-Search-Backend) and the [hiring manager's post](https://www.linkedin.com/posts/adamilardi_im-hiring-a-software-engineer-2-to-join-share-7534265478869925890-wu7Z/). How could engineers explain what shipped using code, tickets and documents? This is an independent project using only its own repository.
-
-My first proposal compared every merge with a list of goals. It broke down on a simple example. Notification deduplication and import deduplication share a term. Work on one says little about the other. An urgent fix may have no planned goal at all. I dropped the similarity-based progress score.
-
-I chose a **capability** as the unit of reporting. A milestone organizes capabilities. Each capability connects to one or more contributions, and each observation points to a source excerpt. The manager sees the result first and can inspect the evidence on demand. The interface avoids scoring individual engineers.
-
-I shortened the original week-long idea to a [three-day plan](docs/PLAN.md). The sequence was to capture real work, build the review flow, then test and rehearse. The commit history records the actual timing. I deferred the separate engineer dashboard, vector search, automated sync and ranking until there is a demonstrated need.
-
-## Who did what
-
-**Gaoyi Wu, project owner.** I defined the manager's task and the requirement for actual code evidence. I chose this repository as the data source, set the scope, selected the capability-centered model and required corrections to survive regeneration. I chose the name and the single leadership view.
-
-**Design work with AI.** We considered goal matching, failure cases, a two-pass draft and how to distinguish a merged change from a tested or deployed feature. I decided which parts belonged in the first version.
-
-**OpenAI Codex.** Codex wrote the prototype code, tests, saved observations, grouped summaries and documentation. It created and merged the PRs using the authorized GitHub account and ran the local checks. The GitHub account identifies the submitter. There is no claim of hand-written implementation by the project owner or independent PR review.
-
-| Owner's requirement | Implementation by Codex | Evidence |
-| --- | --- | --- |
-| Trace claims to actual code | First-parent collection and bounded, revision-pinned excerpts | [Issue #1](https://github.com/Alfred768/WhatShipped/issues/1) · [PR #2](https://github.com/Alfred768/WhatShipped/pull/2) |
-| Group work into capabilities | Observation and group validation, local model adapter and cache | [Issue #3](https://github.com/Alfred768/WhatShipped/issues/3) · [PR #4](https://github.com/Alfred768/WhatShipped/pull/4) |
-| Preserve corrections | Versioned report payloads and a SQLite decision log | [Issue #5](https://github.com/Alfred768/WhatShipped/issues/5) · [PR #6](https://github.com/Alfred768/WhatShipped/pull/6) |
-| Keep the workflow on one page | React dashboard, evidence drawer, filtering and copy action | [Issue #7](https://github.com/Alfred768/WhatShipped/issues/7) · [PR #8](https://github.com/Alfred768/WhatShipped/pull/8) |
-| Bring a portable report to a meeting | Self-contained HTML export with prior decisions removed | [Issue #9](https://github.com/Alfred768/WhatShipped/issues/9) · [PR #10](https://github.com/Alfred768/WhatShipped/pull/10) |
-| Test the critical path | API, source, failure-mode and review checks | [Issue #11](https://github.com/Alfred768/WhatShipped/issues/11) · [PR #12](https://github.com/Alfred768/WhatShipped/pull/12) |
-
-## How a report is assembled
-
-1. **Collect.** [history.py](backend/history.py) walks local `main` in first-parent order for an inclusive UTC window of up to 31 days. It reads added Git ranges, [work notes](docs/WORK.md) and [versioned acceptance criteria](docs/GOALS.json). The sample uses [archived GitHub metadata](data/origins.json). Commits marked `Context: yes` cover setup, archiving, documentation and demo maintenance outside the six implementation PRs.
-2. **Draft.** [analysis.py](backend/analysis.py) first extracts observations from individual changes, then groups observations by capability. The [saved draft](data/drafts.json) covers exact local and public squash revisions. It was prepared by Codex from the project excerpts. With no matching draft or model, new work falls back to a source-only entry. A change with no usable excerpt triggers a warning.
-3. **Check.** The backend requires known citation IDs, exact quote matches and complete group membership. It rejects some unsupported delivery language. A valid quotation can still be misinterpreted, so readers can inspect the pinned source. A merge, a local test run and a production deployment are distinct claims.
-4. **Review.** [report.py](backend/report.py) keeps immutable report payloads and overlays the latest decisions. The key includes revisions, observation IDs, citations and the milestone definition. Changing the criterion prompts another review. Repeating the same decision is idempotent. [The view](web/model.ts) recalculates grouping, summary and copied text.
-
-### What counts as progress?
-
-A named check counts only when its tested revision matches the report cutoff and its run date falls on or before the cutoff. A matching pass shows **Check passed**. A failing check or missing proof for related code shows **Needs attention**. Without matching changes or a result the status is **No new evidence**.
-
-The first report has no baseline and explicitly says **First snapshot**. Later windows can show **Progress made** for related work with a passing check against an unchanged criterion. A changed criterion gets **Scope changed**. The prototype does not infer regressions from deletion counts or test failures. It has no deployment feed.
-
-## Run from source
-
-Use a full Git clone with `main` checked out, Python 3.11 or 3.12, Node.js 22.18+ and npm. Run the following in a POSIX shell.
-
-```sh
-git clone https://github.com/Alfred768/WhatShipped.git
-cd WhatShipped
-python3 -m venv .venv
-. .venv/bin/activate
-python3 -m pip install -r requirements.txt
-npm install --package-lock=false
-npm run demo
+```bash
+./start.command
 ```
 
-Open the generated `WhatShipped.html`. The command builds the frontend, records named checks against a clean local main revision, exports the original build week and exercises the compiled interface in a simulated DOM. The checked-in [meeting copy](demo/index.html) is also available without setup.
+1. Open [local setup](http://127.0.0.1:8787/connect). Choose the local manager password on first use. The same form signs you back in later.
+2. Optionally enter a DeepSeek API key. Only the current service process retains it. The server also accepts DEEPSEEK_API_KEY at startup. MODEL_ID defaults to deepseek-flash. Avoid committing credentials.
+3. Open [Reports](http://127.0.0.1:8787/reports). The first sync can take a minute. Expand the last sync details to inspect requests, tokens, cache hits and Git history.
+4. Select a day with merges, open its daily report, expand a capability and inspect the cited diff. Confirm or reject a proposed link. Undo restores the proposal. Check the original report text below the panel.
+5. Merge a PR to main, then click **Sync GitHub** or let the running service poll every 15 minutes. Open and closed-unmerged PRs stay out. Syncing again with identical valid inputs reuses the cache. The worker stops when you stop the server.
 
-For a live local service, run the following after building.
+A first sync searches PRs updated within the last 14 days. If the repo has been quiet longer, the report can be empty. Work dates come from merged_at in America/New_York. A week starts on Monday. All six initial PRs landed on Dec 11 local time, so that week has one active day. A chart shows merge volume. It does not measure engineer performance or percent of a goal achieved.
 
-```sh
-python3 -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
+## How the answer is built
+
+1. Progress maintains a dedicated mirror under the private runtime directory. GitHub REST supplies merged PRs, file patches, author, merge SHA and local closing references such as “Closes #1”. The mirror supplies versioned goal notes, architecture notes or a README. Project intent comes from [objectives.json](objectives.json).
+2. SQLite updates the GitHub cursor after a complete page walk with a ten-minute overlap. The collector tracks missing, excluded and sampled evidence. A Git mirror failure leaves PR collection available with a warning. Direct pushes can affect the mirror but do not become capabilities on their own.
+3. DeepSeek receives selected changed lines, issue text and project context. It selects numbered lines. The server maps them to real paths, diff sides, text and GitHub URLs. Invalid references, duplicate observations and unsupported status claims fail validation. An invalid extraction gets one repair attempt. A comment alone cannot establish a behavior.
+4. A second request groups cited observations. Nearby edits to overlapping files are optional hints. Every fact must belong to exactly one group within that period. One PR can support more than one capability. Missing evidence stays visible. Unassigned fixes remain in other work.
+5. Review decisions are keyed by goal, criterion and evidence. Rejecting a link preserves the change. The same evidence and goal reuse the decision across daily and weekly reports. A changed evidence set can require a new review. Feedback updates the reports without retraining or another model call.
+6. The service upserts a single native Progress record per period. The local work database keeps versions of generated data and a separate review history. Missing credentials leave source links and previously validated cached results available.
+
+## Product decisions and authorship
+
+The project owner started with a question about how a lead could understand a week of engineering work without reading every PR. The early proposal judged each merge against a goal. A bug fix with no planned milestone and two unrelated changes sharing a keyword exposed problems with that approach. The owner chose a leadership-first view, one capability across several PRs, optional links to larger goals, explicit feedback and real evidence from the project itself.
+
+After reviewing the first portable prototype, the owner called out stale offline data, missing time context and unclear open-source reuse. That feedback led to this rewrite on Progress and live DeepSeek inference. The owner picked the technology references and model, authorized the public repository and configured the local service. OpenAI Codex wrote the adapter, analysis pipeline, dashboard extension, tests and documentation, and performed integration checks. Upstream contributors authored Progress. DeepSeek generates the report content at runtime. This is an AI-assisted personal prototype.
+
+## Verification
+
+```bash
+.runtime/progress/.venv/bin/python -m unittest discover -s tests -v
+.runtime/progress/.venv/bin/python -m tests.progress_integration
+node --check widget/widget.js
 ```
 
-Open [the local dashboard](http://127.0.0.1:8000). Select **Reporting period** using the date button, then **Replay the original build week** if the current week is empty. The reporting window is December 7–12, 2026 UTC. The six PRs merged on December 12 UTC. A run performed after the historical cutoff will correctly show missing verification for that period. The exported meeting copy preserves its original run.
+The unit suite uses controlled responses. The integration check uses real Progress and public GitHub PR #2 with an isolated database and no model credential. For an optional billable live check, run `./check-deepseek.command`. After a PR #12 capture, `python3 -m whatshipped.check --replay` checks that saved response without making a network call. Replay data never populates the live reports.
 
-| Command or option | Effect |
-| --- | --- |
-| `npm test` | Run isolated Python and TypeScript logic checks without updating recorded proof. |
-| `python3 -m backend.verify` | Require a clean main checkout and record named local test results. |
-| `python3 -m backend.export` | Write a portable report for the current UTC week. Optional `--start` and `--end` accept ISO dates. |
-| `WHATSHIPPED_MODEL` | Set to an installed Ollama model name before starting the service to request fresh JSON drafts over loopback. |
-| `WHATSHIPPED_GITHUB=Alfred768/WhatShipped` | Refresh PR and issue metadata via GitHub on generation. An optional `WHATSHIPPED_GITHUB_TOKEN` stays on the server. |
+In the initial live run six merged PRs and six linked issues produced five candidate groups. One cited only a module docstring for part of its claim. The review exposed a gap between a valid line reference and a valid conclusion, so that group was flagged for stronger evidence. This is one observed failure, not an accuracy benchmark.
 
-The API reads the local Git checkout. Update local main before generating if the remote has changed. The default path needs no GitHub token or model key. Keep this single-reviewer service on loopback. Its local database and checks are ignored by Git.
+## Boundaries
 
-## Verification and self-review
-
-The [tested source tree](https://github.com/Alfred768/WhatShipped/commit/2b33a3fd6c2a110d714182907897a170288e2835) matches the local implementation used for the downloadable report. Local authoring commits and public squash commits have different IDs. The file hashes for each PR were compared before recording the mapping. The portable report retains the local test SHA and links each source to its public merge SHA.
-
-**Local results** · 15 Python tests and 3 TypeScript logic tests passed. The compiled report also passed a [simulated DOM walkthrough](tests/smoke.mjs). These checks cover the following six acceptance cases.
-
-| Scenario | Observed behavior |
-| --- | --- |
-| Two PRs enable one capability | One update links to both #2 and #8. |
-| A plausible link lacks an explicit goal | The meeting copy appears as a suggestion with a reason. |
-| A reader rejects that link | The work survives reconnecting and regenerating. The copied report places it under Other contributions. |
-| An urgent fix has no goal | An isolated fixture stays visible without a milestone. |
-| A merge lacks a matching test run | The report withholds a passing status, including for stale results. |
-| A model quote is invalid | The unsupported claim is withheld and a warning is visible. |
-
-**One defect found in self-review.** Exporting the previous week could make the empty report the dashboard's latest result. Export now works against a temporary database copy. A [regression test](tests/test_report.py) checks the original report ID and row count.
-
-**Limits.** The live model transport was tested with a controlled response and a simulated outage. No real Ollama inference, independent user study, production deployment or browser layout audit is claimed. The collector samples added lines and can miss deletion-only changes. The next step is an uncoached developer review using the [walkthrough](docs/WALKTHROUGH.md).
+- Local, single-user demo. Bind to loopback, use a trusted machine, and keep one process per state directory. A restart clears the in-memory key. GitHub's public API is rate limited. WHATSHIPPED_GITHUB_TOKEN is optional for higher limits.
+- Selected public code, tickets and project notes leave the machine when DeepSeek is enabled. Filtering is best effort. Only use sources cleared for that service. Keep runtime databases, local logs and browser credentials private.
+- A citation verifies provenance. A reviewer still needs to check the meaning. Next steps include a separate engineer evidence explorer, labeled grouping examples, CI and deployment signals, and persistent background hosting if needed.
