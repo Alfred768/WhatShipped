@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from . import store
 from .brief import view
 from .pipeline import Worker, publish
+from .trace import trace_pr
 
 API = "/api/v1/whatshipped"
 DIST = store.ROOT / ".runtime/progress/web/dist"
@@ -111,6 +112,15 @@ def extend(app, get_current_user, *, poll=True, dist=DIST):
     async def detail(identifier: int):
         with closing(store.database()) as db:
             return view(db, period_for(db, identifier))
+
+    @app.get(API+"/reports/{identifier}/trace/{number}", dependencies=auth)
+    async def trace(identifier: int, number: int):
+        with closing(store.database()) as db, db:
+            db.execute("BEGIN")
+            try:
+                return trace_pr(db, period_for(db, identifier), number)
+            except LookupError as exc:
+                raise HTTPException(404, "PR outside report period") from exc
 
     @app.post(API+"/review")
     async def review(vote: Review, user=Depends(get_current_user)):

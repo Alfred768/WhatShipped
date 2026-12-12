@@ -14,14 +14,16 @@ input,button{font:inherit;border-radius:8px;border:1px solid #adbec2;padding:10p
 button{background:#056e66;color:white;font-weight:600;border:none;cursor:pointer;margin:22px 0 12px}button:disabled{opacity:.55}#notice{color:#a04419}a{color:#056e66}footer{font-size:13px;margin-top:20px}p.hint{font-size:13px;margin-top:6px}
 </style></head>
 <body><main><small>WHATSHIPPED / LOCAL SETUP</small><h1>Connect your reports</h1>
-<p>Sign in as <b>manager</b> on this Mac. On first use, choose a new local password.</p>
+<p id="identity">Sign in as <b>manager</b> on this Mac. On first use, choose a new local password.</p>
 <form id="form" autocomplete="off">
+<div id="login-panel">
 <label for="password">Local manager password</label>
 <input id="password" type="password" minlength="10" maxlength="96" required autocomplete="current-password">
 <p class="hint">At least 10 characters. This is separate from your DeepSeek account.</p>
+</div>
 <label for="key">DeepSeek API key · optional</label>
 <input id="key" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false">
 <p class="hint">Held in memory until this service stops. With a key, selected public code, issue text and project notes are sent to DeepSeek for analysis. Leaving it blank keeps the current model setting.</p>
 <button>Open reports →</button><p id="notice" role="alert"></p>
-</form><footer>Alfred768/WhatShipped · 127.0.0.1</footer></main>
+</form><footer><a href="/reports">Back to reports</a> · Alfred768/WhatShipped</footer></main>
 <script src="/ws-assets/connect.js"></script></body></html>

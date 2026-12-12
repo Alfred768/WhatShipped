@@ -46,19 +46,33 @@ def put(db,k,v):
 
 def ingest(db,github,refresh=False):
     from .source import cutoff
+    from .model import migrate_line_ids
     cfg=github.config
     repo=cfg["project"]
     key="checkpoint:"+repo+":"+cfg["branch"]
     started=utc()
     known={n:(sha,t) for n,sha,t in db.execute(
         "SELECT n,sha,updated FROM contributions WHERE repo=?",(repo,))}
+    # One bounded reindex for installations that predate patch indexing.
+    migration = "patch-index-v1:" + repo + ":" + cfg["branch"]
+    if known and not get(db, migration):
+        refresh = True
     # Finish all API pages before advancing the cursor. An interrupted sync is replayable.
     updates=list(github.changes(cutoff(get(db,key),refresh=refresh),known,refresh))
     with db:
         for pr in updates:
+            row = db.execute("SELECT payload FROM contributions WHERE repo=? AND n=? AND sha=?",
+                             (repo,pr["number"],pr["sha"])).fetchone()
+            if row:
+                previous = json.loads(row[0])
+                if previous.get("document") and "document" not in pr:
+                    pr["document"] = previous["document"]
+                if "patch_index" not in previous:
+                    migrate_line_ids(db, previous, pr)
             db.execute("INSERT OR REPLACE INTO contributions VALUES(?,?,?,?,?)",
                        (repo,pr["number"],pr["sha"],pr["updated"],json.dumps(pr)))
         put(db,key,started)
+        put(db,migration,True)
     return len(updates)
 
 

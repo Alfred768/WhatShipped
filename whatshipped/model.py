@@ -82,6 +82,18 @@ class DeepSeek:
         self.last_content = None
         self.failed_inputs = set()
         self.minimal = False
+        self.trace = {}
+
+    def note(self, key, before, *, cached="cached", **fields):
+        """Keep the first successful request visible when another period reuses it."""
+        if key in self.trace and self.trace[key]["mode"] != "pending":
+            return
+        item = {"mode":cached, **fields}
+        if self.calls > before and self.receipt and self.receipt.get("status") == 200:
+            item["mode"] = "generated"
+            item["tokens"] = self.receipt.get("tokens")
+            item["model"] = self.receipt.get("model")
+        self.trace[key] = item
 
     def _clean(self, value):
         if value is None:
@@ -231,14 +243,12 @@ def parse_content(content):
     return json.loads(content)
 
 
-def facts_for(model,db,pr):
+def indexed_input(pr):
     # Local IDs make selection easy for the model. The stable ID, URL, side, path and
     # exact text are all recovered from the same PR snapshot, never from model output.
     eligible = [s for s in pr["clips"] if len(s["text"].strip()) >= 6
                 and not s["path"].lower().endswith((".md",".rst",".txt"))]
     lookup = dict(enumerate(eligible, 1))
-    if not lookup:
-        raise ValueError("No readable code")
     paths = list(dict.fromkeys(s["path"] for s in eligible))
     rows = [{"id":i, "file":paths.index(s["path"]), "side":s["side"], "text":s["text"]}
             for i,s in lookup.items()]
@@ -246,6 +256,34 @@ def facts_for(model,db,pr):
     context["project_document_for_intent_only"]=pr.get("document")
     context["paths"]=dict(enumerate(paths))
     context["lines"]=rows
+    return lookup, context
+
+
+def migrate_line_ids(db, previous, current):
+    """Provide an offline alias only when filtering comments was the sole input change."""
+    from .grounding import comment_only
+    from .store import put
+    old, before = indexed_input(previous)
+    new, after = indexed_input(current)
+    if before == after or not new:
+        return
+    without_comments = [s for s in old.values() if not comment_only(s)]
+    if (without_comments != list(new.values()) or
+            any(before[k] != after[k] for k in before if k not in ("paths", "lines"))):
+        return
+    name = DeepSeek().name
+    old_key = digest([name, EXTRACT, before])
+    if not db.execute("SELECT 1 FROM inference WHERE id=?", (old_key,)).fetchone():
+        return
+    positions = {clip["id"]: i for i, clip in new.items()}
+    mapping = {str(i): positions[s["id"]] for i, s in old.items() if s["id"] in positions}
+    put(db, "renumber:" + digest([name, EXTRACT, after]), [old_key, mapping])
+
+
+def facts_for(model,db,pr):
+    lookup, context = indexed_input(pr)
+    if not lookup:
+        raise ValueError("No readable code")
 
     def validate(data):
         rows=data["facts"]
@@ -275,6 +313,22 @@ def facts_for(model,db,pr):
         return out
     before = getattr(model,"calls",0)
     try:
+        if isinstance(model, DeepSeek) and not model.key:
+            from .store import get
+            key = digest([model.name, EXTRACT, context])
+            alias = get(db, "renumber:" + key)
+            if alias and not db.execute("SELECT 1 FROM inference WHERE id=?", (key,)).fetchone():
+                old_key, mapping = alias
+                old = db.execute("SELECT response FROM inference WHERE id=?", (old_key,)).fetchone()
+                if old:
+                    payload = json.loads(old[0])
+                    for fact in payload["facts"]:
+                        for ref in fact["refs"]:
+                            ref["id"] = mapping[str(ref["id"])]
+                    result = validate(payload)
+                    model.hits += 1
+                    model.trace["pr:"+str(pr["number"])] = {"mode":"revalidated","sha":pr["sha"]}
+                    return result
         return model.infer(db,EXTRACT,context,validate)
     finally:
         if (getattr(model,"capture_example",None) and model.calls > before
@@ -298,11 +352,12 @@ def proximity(changes):
     return hints[:40]
 
 
-def grouped(model, db, facts, cfg, changes, cadence):
+def grouped(model, db, facts, cfg, changes, cadence, period):
     known={f["id"]:f for f in facts}
     goals={g["id"] for g in cfg["milestones"]}
+    eligible={f["pr"]:changes[f["pr"]] for f in facts}
     context={"objective":cfg["objective"],"milestones":cfg["milestones"],"facts":[],
-             "nearby_edits_not_proof":proximity(changes)}
+             "nearby_edits_not_proof":proximity(eligible)}
     for f in facts:
         pr=changes[f["pr"]]
         context["facts"].append({"id":f["id"],"change":f["effect"],"pr":f["pr"],"time":pr["merged"],
@@ -338,25 +393,33 @@ Retain all evidence, including standalone tests. Never invent a resolution or re
                               (digest([model.name,prompt,context]),)).fetchone()
         if not cached(instructions) and cached(GROUP):
             instructions = GROUP
-    return model.infer(db,instructions,context,validate)
+    before = model.calls
+    result = model.infer(db,instructions,context,validate)
+    profile = "legacy" if instructions == GROUP else ("gitreflect" if cadence == "weekly" else "gitday")
+    model.note(period, before, profile=profile)
+    return result
 
 
 INVALID=(KeyError,ValueError,IndexError,TypeError,AttributeError,RuntimeError)
 
 
-def analyze(model,db,changes,cfg,cadence="weekly"):
+def analyze(model,db,changes,cfg,period="weekly"):
     facts,review,alerts=[],[],[]
     for pr in changes.values():
+        key = "pr:" + str(pr["number"])
+        before = model.calls
         try:
             facts.extend(facts_for(model,db,pr))
+            model.note(key, before, sha=pr["sha"])
         except INVALID as exc:
+            model.trace[key] = {"mode":"pending", "sha":pr["sha"]}
             review.append(pr["number"])
             issue=str(exc) if isinstance(exc,RuntimeError) else "No valid cited observation"
             alerts.append(f"PR #{pr['number']} · {issue}")
     cards=[]
     if facts:
         try:
-            cards=grouped(model,db,facts,cfg,changes,cadence)
+            cards=grouped(model,db,facts,cfg,changes,period.split("-",1)[0],period)
         except INVALID:
             alerts.append("Grouping unavailable. Individual observations retained.")
             cards=[dict(title=f["effect"],outcome="",facts=[f],proposal="",reason="") for f in facts]

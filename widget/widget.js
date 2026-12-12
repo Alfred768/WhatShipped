@@ -53,12 +53,25 @@ let state,
   filter = 'all'
 let cache = new Map()
 async function request(endpoint, payload) {
+  const sent = token()
   const res = await fetch(api + endpoint, {
     method: payload ? 'POST' : 'GET',
-    headers: { Authorization: 'Bearer ' + token(), 'Content-Type': 'application/json' },
+    headers: { Authorization: 'Bearer ' + sent, 'Content-Type': 'application/json' },
     cache: 'no-store',
     body: payload ? JSON.stringify(payload) : undefined,
   })
+  // Let the native Progress client renew an expired session. Never replay writes.
+  if (
+    endpoint === '/status' &&
+    res.status === 401 &&
+    token() === sent &&
+    !dialog.open &&
+    Date.now() - Number(sessionStorage.getItem('ws.refreshAttempt') || 0) > 60000
+  ) {
+    sessionStorage.setItem('ws.refreshAttempt', String(Date.now()))
+    location.reload()
+  }
+  if (endpoint === '/status' && res.ok) sessionStorage.removeItem('ws.refreshAttempt')
   if (!res.ok)
     throw Error(
       res.status === 409
@@ -97,11 +110,12 @@ function masthead() {
       <span class="repo-mark">${icon('repo', 23)}</span><span>${esc(owner)} <b>/</b> <strong>${esc(repo)}</strong></span>${icon('link', 15)}</a>
       <span class="branch">${icon('branch', 14)}${esc(state.config.branch)}</span></div>
     <div class="ops">
+      ${report ? `<button class="trace-link" data-action="select-pr">${icon('branch', 15)} Trace a PR</button>` : ''}
       <button class="receipt" data-action="receipt" title="Open sync details">${chip(busy ? 'Syncing' : state.last?.error ? 'Sync failed' : state.last_success ? 'Synced ' + clock(state.last_success, state.config.timezone) : 'Waiting', busy ? 'blue' : state.last?.error ? 'amber' : 'green')}${icon('info', 14)}</button>
       <button class="sync" data-action="sync" ${busy ? 'disabled' : ''}>${icon('sync')} Sync GitHub</button></div>
     </div>
     ${state.last?.error ? `<div class="notice">${esc(state.last.error)} · Showing last saved results</div>` : ''}
-    ${!state.configured || state.last?.last_error ? `<div class="notice">${esc(state.last?.last_error || 'New analyses are paused.')} <a href="/connect">Connect DeepSeek</a></div>` : ''}`
+    ${!state.configured || state.last?.last_error ? `<div class="notice">${esc(state.last?.last_error || 'DeepSeek disconnected. New merges will show source links until analysis resumes.')} <a href="/connect">Connect DeepSeek</a></div>` : ''}`
 }
 function goalMap(d) {
   const cfg = d?.config || state.config
@@ -262,6 +276,7 @@ function highlights(d, full = false) {
         .join('') ||
       `<p class="muted">${d.cards.length ? 'No capability for this date.' : 'Waiting for validated observations.'}</p>`
     }
+    ${d.pending.length ? `<div class="pending">Awaiting source review ${d.pending.map((n) => traceButton(d, n)).join(' ')}</div>` : ''}
     ${!full && show.length > 3 ? `<a class="more" href="/reports/${Number(state.reports[d.period])}">View all ${show.length} items ${icon('arrow')}</a>` : ''}</section>`
 }
 function events(d) {
@@ -271,7 +286,7 @@ function events(d) {
       <div>${gh(p.url, '#' + p.number + ' · ' + p.title)}
       <small>${esc(p.author)}${type !== 'other' ? ' · ' + esc(type) : ''} · ${p.files} files · ${gh('https://github.com/' + p.repo + '/commit/' + p.sha, p.sha.slice(0, 8))}
       ${p.tickets.map((t) => gh('https://github.com/' + p.repo + '/issues/' + t.number, 'Issue #' + t.number)).join(' ')}
-      ${p.document ? gh(p.document.url, 'Project notes') : ''}</small></div></li>`
+      ${p.document ? gh(p.document.url, 'Project notes') : ''}${traceButton(d, p.number)}</small></div></li>`
   })
   return `<section class="tile timeline"><div class="report-line"><h2>Merge timeline · ${rangeLabel(d.period)}</h2><span>${esc(d.config.timezone)}</span></div><ol>${all.join('')}</ol></section>`
 }
@@ -341,7 +356,73 @@ function capabilitySheet(d, index) {
     ${c.decision === 'undo' ? action('confirm', 'Confirm link') + action('reject', 'Reject link') : action('undo', c.decision === 'confirm' ? 'Undo confirmation' : 'Undo rejection')}</div></section>`
         : ''
     }
+    <div class="trace-chips">${c.prs.map((n) => traceButton(d, n)).join('')}</div>
     <h3>Source evidence</h3>${content}`,
+  )
+}
+function traceButton(d, n) {
+  return `<button class="trace-link" data-action="trace-pr" data-number="${Number(n)}" data-period="${esc(d.period)}">${icon('branch', 14)} Trace #${Number(n)}</button>`
+}
+function choosePR(d) {
+  openSheet(
+    'Source → report · ' + rangeLabel(d.period),
+    'Trace a pull request',
+    `<p>Choose a merge to see its patch, analysis and report links.</p>` +
+      d.changes
+        .slice()
+        .reverse()
+        .map(
+          (
+            p,
+          ) => `<button class="pr-option" data-action="trace-pr" data-number="${p.number}" data-period="${esc(d.period)}"><strong>#${p.number}</strong>
+      <span>${esc(p.title)}<small>${dayLabel(localDay(p.merged, d.config.timezone))} · ${clock(p.merged, d.config.timezone)} · ${esc(p.author)}</small></span>${icon('right')}</button>`,
+        )
+        .join(''),
+  )
+}
+function originLabel(step) {
+  if (step.mode === 'generated')
+    return 'New model response' + (step.tokens ? ' · ' + Number(step.tokens) + ' tokens' : '')
+  if (step.mode === 'revalidated') return 'Saved response · citations rechecked after reindexing'
+  if (step.mode === 'cached') return 'Saved model response'
+  if (step.mode === 'pending') return 'Awaiting valid analysis'
+  return 'No recorded model receipt'
+}
+async function trail(d, n, button) {
+  const p = d.changes.find((item) => item.number === n)
+  button.disabled = true
+  const t = await request('/reports/' + Number(state.reports[d.period]) + '/trace/' + n)
+  button.disabled = false
+  if (!button.isConnected || (dialog.contains(button) && !dialog.open)) return
+  const cards = d.cards.filter((c) => t.capabilities.includes(c.key))
+  if (t.sha !== p.sha || cards.length !== t.capabilities.length)
+    throw Error('Report changed during the lookup. Reload to see the latest evidence.')
+  const step = (name, label, text, warn = false) =>
+    `<li class="${warn ? 'attention' : ''}"><span>${icon(name, 18)}</span><div><strong>${esc(label)}</strong><small>${esc(text)}</small></div></li>`
+  const profile = {
+    legacy: 'Earlier grouping rules',
+    gitday: 'gitday daily guidance',
+    gitreflect: 'gitreflect weekly guidance',
+  }[t.grouping.profile]
+  const ok = t.cited > 0 && t.matched === t.cited
+  const time = clock(p.merged, d.config.timezone, true)
+  const issues = p.tickets.map((ticket) =>
+    gh('https://github.com/' + p.repo + '/issues/' + ticket.number, 'Issue #' + ticket.number),
+  )
+  const grouping = profile ? `${profile} · ${originLabel(t.grouping)}` : 'Individual observations only'
+  openSheet(
+    'Source → report · ' + rangeLabel(d.period),
+    'PR #' + n + ' · ' + p.title,
+    `<div class="trace-chips">${gh(p.url, 'GitHub PR')}${gh('https://github.com/' + p.repo + '/commit/' + p.sha, p.sha.slice(0, 8))}${issues.join('')}${p.document ? gh(p.document.url, 'Project notes') : ''}</div>
+    <ol class="trail">
+      ${step('pr', 'Merged into ' + d.config.branch, dayLabel(localDay(p.merged, d.config.timezone)) + ' · ' + time + ' · ' + d.config.timezone + ' · ' + p.author)}
+      ${step('doc', t.indexed + ' of ' + t.files + ' file patches indexed', 'PR-Agent line numbering · ' + p.gaps.length + ' coverage notes', !t.indexed)}
+      ${step('proof', t.cited ? t.matched + ' of ' + t.cited + ' cited lines matched' : 'No cited lines yet', originLabel(t.analysis), !ok)}
+      ${step('goal', t.pending ? 'Needs source review' : cards.length + ' report ' + (cards.length === 1 ? 'entry' : 'entries'), grouping, t.pending || !profile)}
+    </ol>
+    ${p.gaps.length ? `<details class="notes"><summary>Coverage notes (${p.gaps.length})</summary>${p.gaps.map((g) => `<p>${esc(g)}</p>`).join('')}</details>` : ''}
+    <h3>Where this PR appears</h3>${cards.map((c) => cardRow(d, c)).join('') || '<p>This merge is in the timeline. No supported capability yet.</p>'}
+    <p class="muted">Line checks compare citations to the stored diff at this revision. Open a capability to review the interpretation.</p>`,
   )
 }
 function receipt() {
@@ -353,7 +434,7 @@ function receipt() {
       state.last_success ? new Date(state.last_success).toLocaleString() : 'Waiting',
     ],
     ['Sync interval', '15 min while running'],
-    ['Changed PRs this run', last.updated ?? '—'],
+    ['PRs indexed this run', last.updated ?? '—'],
     ['Model', last.model || '—'],
     ['Requests this run', last.calls ?? '—'],
     ['Cached responses', last.cache_hits ?? '—'],
@@ -435,6 +516,9 @@ async function act(e) {
       nativeList()
       if (show) b.scrollIntoView({ block: 'nearest' })
     }
+    if (action === 'select-pr') choosePR(report)
+    if (action === 'trace-pr')
+      await trail(period === report.period ? report : daily, Number(b.dataset.number), b)
     if (action === 'receipt') receipt()
     if (action === 'goal') goalSheet(Number(idx))
     if (action === 'scope') {
@@ -510,13 +594,14 @@ async function refresh() {
     main.before(panel)
     main.classList.add('ws-folded', 'ws-native')
   }
-  if (fetching || Date.now() < next || document.hidden) return
+  // Keep the displayed card and its review target together until a drawer closes.
+  if (fetching || Date.now() < next || document.hidden || dialog.open) return
   fetching = true
   next = Date.now() + 8000
   const rev = revision
   try {
     const result = await request('/status')
-    if (rev !== revision) return
+    if (rev !== revision || dialog.open) return
     const fingerprint = JSON.stringify(result)
     if (fingerprint === stamp) {
       nativeList()
@@ -536,7 +621,7 @@ async function refresh() {
     if (rev !== revision) return
     const day = d ? selection(d, selected).date : null
     const detail = day ? await load('daily-' + day) : null
-    if (rev !== revision || !token()) return
+    if (rev !== revision || !token() || dialog.open) return
     report = d
     daily = detail
     selected = day

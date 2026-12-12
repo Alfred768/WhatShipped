@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import time
 from .upstream import pr_agent_patch as patches
 from datetime import datetime, timedelta, timezone
@@ -131,9 +132,25 @@ class GitHub:
             raise ValueError("Expected owner/repository")
         self.root = "https://api.github.com/repos/" + name
         self.token = os.environ.get("WHATSHIPPED_GITHUB_TOKEN","")
+        self.use_cli = os.environ.get("WHATSHIPPED_USE_GH") == "1" and not self.token
 
     def get(self, route, **query):
         url = self.root + route + ("?"+urlencode(query) if query else "")
+        if self.use_cli:
+            # Use the existing CLI session without exporting a token or exposing it to logs.
+            endpoint = url.removeprefix("https://api.github.com")
+            env = {key:v for key,v in os.environ.items() if key != "DEEPSEEK_API_KEY"}
+            try:
+                result = subprocess.run(["gh","api","--hostname","github.com","--method","GET",endpoint],
+                                        capture_output=True, timeout=25, env=env)
+                if result.returncode:
+                    code = re.search(rb"HTTP (\d{3})", result.stderr)
+                    if code:
+                        raise RuntimeError(f"GitHub HTTP {code[1].decode()} on {route}")
+                    raise RuntimeError(f"GitHub CLI failed on {route}")
+                return json.loads(result.stdout)
+            except (OSError, subprocess.TimeoutExpired, ValueError):
+                raise RuntimeError(f"GitHub CLI unavailable on {route}") from None
         headers = {"Accept":"application/vnd.github+json","User-Agent":"WhatShipped/2"}
         if self.token:
             headers["Authorization"]="Bearer "+self.token
@@ -180,7 +197,10 @@ class GitHub:
                     issue=self.get(f"/issues/{n}")
                     tickets.append(dict(number=n,title=clean(issue["title"],200),
                                         body=clean(issue.get("body"),700),updated=issue.get("updated_at")))
-                except RuntimeError:
+                except RuntimeError as exc:
+                    # A transient error must not discard known issue context or advance the cursor.
+                    if not str(exc).startswith(("GitHub HTTP 404 ", "GitHub HTTP 410 ")):
+                        raise
                     gaps.append(f"Issue #{n} unavailable")
             yield assemble(self.config,details,files,tickets,gaps)
 

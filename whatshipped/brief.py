@@ -3,7 +3,8 @@ import re
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from .model import analyze
-from .store import save_report, report
+from .store import save_report, report, put
+from .source import digest, utc
 from .grounding import qualify
 from .periods import days, highlights, span
 import json
@@ -15,6 +16,7 @@ def stamp(s,zone):
 
 def periods(db,cfg,model):
     repo=cfg["project"]
+    model.trace.clear()
     grouped={}
     for (data,) in db.execute("SELECT payload FROM contributions WHERE repo=?",(repo,)):
         pr=json.loads(data)
@@ -24,9 +26,17 @@ def periods(db,cfg,model):
     for key in sorted(grouped,key=lambda k:(k[7:] if k.startswith('weekly') else k[6:],k)):
         prs=sorted(grouped[key],key=lambda p:(p["merged"],p["number"]))
         changes={p["number"]:p for p in prs}
-        body=analyze(model,db,changes,cfg,key.split("-",1)[0])
+        body=analyze(model,db,changes,cfg,key)
         items=[{k:v for k,v in p.items() if k!="clips"} for p in prs]
-        save_report(db,key,qualify(dict(**body,config=cfg,period=key,changes=items)))
+        data=qualify(dict(**body,config=cfg,period=key,changes=items))
+        save_report(db,key,data)
+        # Keep operational metadata out of content hashes and review identities.
+        with db:
+            put(db, "trace:"+key, {
+                "at":utc(), "hash":digest(data),
+                "grouping":model.trace.get(key,{"mode":"pending"}),
+                "extraction":{str(n):model.trace["pr:"+str(n)] for n in changes},
+            })
     return len(grouped)
 
 

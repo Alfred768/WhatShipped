@@ -52,6 +52,7 @@ async def check():
             transport=httpx.ASGITransport(app=app),base_url="http://127.0.0.1:8787"
         ) as client:
             assert (await client.get(server.API+"/status")).status_code == 401
+            assert (await client.get(server.API+"/reports/1/trace/2")).status_code == 401
             login = await client.post("/api/v1/auth/login",json={"username":"reader","password":password})
             assert login.status_code == 200, login.status_code
             client.headers["Authorization"] = "Bearer " + login.json()["access_token"]
@@ -70,6 +71,10 @@ async def check():
                 assert sum(d["count"] for d in report_body["calendar"]) == 1
                 assert report_body["changes"][0]["patch_index"]
                 assert len(report_body["calendar"]) == (7 if report_body["period"].startswith("weekly") else 1)
+                trace = (await client.get(server.API+url+"/trace/2")).json()
+                assert trace["indexed"] > 0 and trace["cited"] == 0
+                assert trace["pending"] and trace["analysis"]["mode"] == "pending"
+                assert (await client.get(server.API+url+"/trace/999")).status_code == 404
             print("Progress login, mirror, GitHub, publication, readback and idempotency passed.")
 
 
