@@ -2,6 +2,8 @@
 
 What changed this week, which project goals did it support, and what is still open? WhatShipped turns a public GitHub repository into a daily or weekly brief. A lead can follow one outcome to the pull requests and issues behind it. An engineer can switch to **My work** and copy a personal update.
 
+[Walk through a real merge](docs/engineering-walkthrough.md) · [Product decisions and feedback](#feedback-that-changed-the-design) · [Who did what](#how-the-design-changed-and-who-did-what)
+
 ## Two workflows
 
 1. **Reports** — Pick a repository or use **Integration → Add Integration** to connect a public GitHub URL. Choose **All contributors** or **My work**. Weekly shows the whole date range. Daily opens its latest active day, or the last elapsed day of a quiet week. Click a chart date to select a specific day, including one with zero merges. Open **View Report** and click a PR number to inspect the GitHub sources. **Back** returns to the brief. **Share** copies or downloads the selected snapshot as Markdown.
@@ -39,7 +41,7 @@ The default repository is [Alfred768/WhatShipped](https://github.com/Alfred768/W
 
 ## An example you can check
 
-On Dec 12, 2026, the project snapshot for Dec 7–13 in New York contained 7 PR openings and 11 first-parent commits. Six of the commits were associated with merged PRs. That yields **18 imported records** and **11 mainline changes**. The six merges occurred on Friday, Dec 11, between 8:07 and 8:17 PM in New York. Monday had zero. This is a historical example. The live app computes every number again from GitHub.
+On Dec 12, 2026, WhatShipped reported on its own development. Before [PR #13](https://github.com/Alfred768/WhatShipped/pull/13) merged, the Dec 7–13 report showed **6 merges and 5 direct commits**. After sync it showed **7 merges and 5 direct commits**. Opening [draft #17](https://github.com/Alfred768/WhatShipped/pull/17) then added one open PR and left the merge count at seven. The [snapshot comparison](docs/engineering-walkthrough.md#what-changed-after-sync) explains how the counts were checked.
 
 [PR #2](https://github.com/Alfred768/WhatShipped/pull/2) collected revision-pinned evidence, [#4](https://github.com/Alfred768/WhatShipped/pull/4) grouped it into capabilities and [#8](https://github.com/Alfred768/WhatShipped/pull/8) made the evidence inspectable in the report. All three referenced the same [traceability milestone](https://github.com/Alfred768/WhatShipped/blob/8348fa63866e86e66a7f1db7478d8a463db33817/docs/GOALS.json). A manager can read that as one outcome and inspect all three sources. Work without an accepted milestone still appears.
 
@@ -71,15 +73,30 @@ The first prototype used Progress and required a diff analysis step before a cha
 
 ## Feedback that changed the design
 
+The project owner used WhatShipped to review this repository. The first six decisions shaped [PR #13](https://github.com/Alfred768/WhatShipped/pull/13).
+
 | Observation | Decision | Evidence |
 | --- | --- | --- |
-| A downloaded report could not reflect a later merge. | Keep repository snapshots and refresh through a running service. | [Live reports and delivery tracking](https://github.com/Alfred768/WhatShipped/pull/13) |
-| The week label looked like a single day of work. | Show the date range and let a reader select any day, including days with no activity. | [Calendar controls](web/src/Workspace.tsx) |
+| A downloaded report missed later merges. | Sync GitHub through a running service and retain the previous report. | [First live version](https://github.com/Alfred768/WhatShipped/commit/63c3ac85234c2aa685bdfe79e8bdbb51dcc32b87) |
+| The week label looked like a single day of work. | Show the date range and let a reader select any day, including quiet days. | [Daily and weekly reports](https://github.com/Alfred768/WhatShipped/commit/dc02f40c0734774ed7e2c018b22262313a80488d) |
+| A lead had to read a long list to see what changed. | Put counts, a daily activity chart and a work breakdown above the details. | [Report](web/src/ReportPage.tsx) · [Charts](web/src/Activity.tsx) |
+| The Progress prototype made it hard to follow one repository from setup to a report. | Give WhatShipped its own FastAPI service, SQLite history and React workspace. | [Standalone app](https://github.com/Alfred768/WhatShipped/commit/f1bc9226f315cd3264f0bf711062b1be637ebf38) |
+| Requiring patch analysis made routine summaries depend on code extraction. | Summarize metadata first and link readers to the underlying changes for verification. | [Summary inputs and validation](whatshipped/delivery.py) |
+| Repository selection and report navigation were hard to find. | Use Gitmore as a reference for the sidebar, repository table and report dialog. | [Workspace redesign](https://github.com/Alfred768/WhatShipped/commit/abead6d11dbe8a23197cd8d3fa3426ae618973a2) |
+
+The next walkthrough and sync checks led to three issues. [PR #17](https://github.com/Alfred768/WhatShipped/pull/17) connects each observation to its implementation and regression tests.
+
+| Observation | Decision | Evidence |
+| --- | --- | --- |
 | Team and personal reports looked identical on one project. | Name the GitHub identity and separate participation from delivery. | [Issue #14](https://github.com/Alfred768/WhatShipped/issues/14) |
 | A second repository had no project plan. | Let the reader draft a milestone and choose supporting evidence. | [Issue #15](https://github.com/Alfred768/WhatShipped/issues/15) |
 | One invalid daily answer put a warning on a healthy weekly report. | Show the fallback warning only for the affected selection. | [Issue #16](https://github.com/Alfred768/WhatShipped/issues/16) |
 
-These observations came from the project owner’s walkthrough and integration checks. The regression suite uses isolated test data for multi-author and error cases.
+The regression suite uses isolated test data for multi-author and error cases. The walkthrough documents feedback from the project owner. A team pilot would be a separate validation step.
+
+## Scope and future work
+
+The demo focuses on **Reports** and **Planned vs shipped**. A hosted version would need per-user GitHub sign-in, organization and team permissions enforced on the server, and access checks before combining reports across teams. The [engineering walkthrough](docs/engineering-walkthrough.md#scaling-to-multiple-teams) outlines that design.
 
 ## Verification and limits
 
