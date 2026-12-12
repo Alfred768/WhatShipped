@@ -137,8 +137,8 @@ def direct_commits(api, commits, prs, last, branch, full):
             c.update(id="c" + c["sha"], direct=unlinked)
 
 
-def collect(db, config, phase=lambda _: None, *, api=None, full=False):
-    api = api or GitHub(config)
+def collect(db, config, phase=lambda _: None, *, api=None, full=False, account=None):
+    api = api or (GitHub(config, token=account.token) if account else GitHub(config))
     name = config["project"]
     info = identify(name, api)
     branch = info["default_branch"]
@@ -180,7 +180,7 @@ def collect(db, config, phase=lambda _: None, *, api=None, full=False):
         tasks = pool.submit(recent, "/issues")
         goals = pool.submit(pages, "/milestones", state="all")
         branches = pool.submit(pages, "/branches")
-        account = pool.submit(api.get, "/user")
+        identity = pool.submit(api.get, "/user")
         refs = {b["name"]: b["commit"]["sha"] for b in branches.result()}
         head = refs.get(branch, "")
         if refs and not head:
@@ -227,8 +227,15 @@ def collect(db, config, phase=lambda _: None, *, api=None, full=False):
         else:
             lookup = {}
         try:
-            viewer = account.result()["login"]
+            profile = identity.result()
+            if account and (
+                profile["id"] != account.id or profile["login"] != account.login
+            ):
+                raise RuntimeError("GitHub identity changed. Sign in again.")
+            viewer = profile["login"]
         except RuntimeError:
+            if account:
+                raise
             viewer = ""
     valid = {m["id"] for m in plan["milestones"]}
     for p in prs:

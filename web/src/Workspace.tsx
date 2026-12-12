@@ -10,7 +10,6 @@ import {
   ChevronsUpDown,
   CircleHelp,
   FileText,
-  GitBranch,
   GitCommitHorizontal,
   GitPullRequest,
   History,
@@ -20,6 +19,8 @@ import {
   Server,
   Zap,
 } from "lucide-react";
+import { SignOut } from "./SignIn";
+import { Logo } from "./Logo";
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import {
   clock,
@@ -37,14 +38,6 @@ export const pages = {
   integration: "Integrations",
 };
 type Open = (v: View) => void;
-export function Logo() {
-  return (
-    <div className="logo">
-      <GitBranch size={24} strokeWidth={1.8} />
-      WhatShipped
-    </div>
-  );
-}
 type ShellProps = {
   page: Page;
   go: (p: Page) => void;
@@ -189,6 +182,7 @@ export function Workspace({
                 Open repository
                 <ArrowUpRight />
               </a>
+              <SignOut />
             </div>
           )}
           <button
@@ -336,9 +330,7 @@ export function Controls({
             aria-pressed={scope === "mine"}
             disabled={!r.viewer}
             title={
-              r.viewer
-                ? "Activity for @" + r.viewer
-                : "Sign in to GitHub CLI and sync"
+              r.viewer ? "Activity for @" + r.viewer : "Sign in with GitHub"
             }
             onClick={() => setScope("mine")}
           >
@@ -361,9 +353,12 @@ export function Controls({
         </div>
       </div>
       {!r.viewer && (
+        <p className="scopeNote">Sign in with GitHub to view your activity.</p>
+      )}
+      {r.scope === "all" && r.viewer && (
         <p className="scopeNote">
-          My work requires a GitHub identity. Sign in with GitHub CLI and sync
-          this repository.
+          All contributors · Signed in as <strong>@{r.viewer}</strong>. Choose
+          My work to see your activity.
         </p>
       )}
       {r.scope === "mine" && (

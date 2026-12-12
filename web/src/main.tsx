@@ -6,12 +6,15 @@ import { Plan, type Vote } from "./Plan";
 import { Panel } from "./Panel";
 import { Integrations } from "./Integrations";
 import { ReportPage } from "./ReportPage";
-import { Workspace, Controls, Logo, type Page } from "./Workspace";
+import { Logo } from "./Logo";
+import { Workspace, Controls, type Page } from "./Workspace";
 import { api, dailyPeriod, type Status, type Report, type View } from "./data";
 import "@fontsource-variable/inter";
+import { SignIn, SignOut } from "./SignIn";
 import "./styles.css";
-function App() {
-  const [repo, setRepo] = useState(localStorage.getItem("ws-repo") || "");
+function App({ accountId }: { accountId: number }) {
+  const repoKey = "ws-repo-" + accountId;
+  const [repo, setRepo] = useState(localStorage.getItem(repoKey) || "");
   const [status, setStatus] = useState<Status>();
   const [r, setReport] = useState<Report>();
   const [fixed, setFixed] = useState<number>();
@@ -108,7 +111,7 @@ function App() {
     if (connected) open({ kind: "connected" });
     fail("");
     refresh();
-    localStorage.setItem("ws-repo", name);
+    localStorage.setItem(repoKey, name);
   }
   async function sync() {
     setSaving(true);
@@ -176,6 +179,7 @@ function App() {
           {error || status?.error || status?.phase || "Connecting to GitHub"}
         </p>
         {syncBtn}
+        <SignOut />
         {(error || status?.error) && (
           <button onClick={() => selectRepo(status?.repos[0] || "")}>
             Return to the default repository
@@ -290,4 +294,6 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <SignIn>{(id) => <App key={id} accountId={id} />}</SignIn>,
+);

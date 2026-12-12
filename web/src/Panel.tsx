@@ -21,6 +21,7 @@ import { Button } from "./components/ui/button";
 import {
   api,
   params,
+  identityHeaders,
   clock,
   labels,
   changes,
@@ -56,7 +57,21 @@ function Link({ href, children }: { href: string; children: ReactNode }) {
     </a>
   );
 }
-function Repositories({ selectRepo, open }: Props) {
+function Repositories({ selectRepo, open, r }: Props) {
+  const [owned, setOwned] = useState<string[]>();
+  useEffect(() => {
+    let active = true;
+    api<string[]>("github/repositories")
+      .then((names) => {
+        if (active) setOwned(names);
+      })
+      .catch(() => {
+        if (active) setOwned([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [name, set] = useState(""),
     [busy, wait] = useState(false),
     [error, fail] = useState("");
@@ -79,6 +94,29 @@ function Repositories({ selectRepo, open }: Props) {
       }}
     >
       <label>
+        Public repositories owned by @{r.viewer}
+        <select
+          className="ownedRepo"
+          aria-label="Your public repositories"
+          disabled={!owned?.length}
+          value={owned?.includes(name) ? name : ""}
+          onChange={(event) => set(event.target.value)}
+        >
+          <option value="">
+            {!owned
+              ? "Loading from GitHub…"
+              : owned.length
+                ? "Choose a repository"
+                : "No repositories listed. Enter a URL below."}
+          </option>
+          {owned?.map((repo) => (
+            <option key={repo} value={repo}>
+              {repo}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
         Repository URL or owner/name
         <input
           aria-label="Repository URL or owner/name"
@@ -90,6 +128,7 @@ function Repositories({ selectRepo, open }: Props) {
         />
       </label>
       <p>
+        Your GitHub identity stays the same when you add a public project.
         Import the current week and four previous weeks. Selected public PR,
         issue and commit metadata goes to DeepSeek for summaries. No source
         files or write access required.
@@ -250,7 +289,7 @@ function Share({ r, tell }: Props) {
   useEffect(() => {
     const controller = new AbortController();
     set("");
-    fetch(url, { signal: controller.signal })
+    fetch(url, { headers: identityHeaders(), signal: controller.signal })
       .then((res) => (res.ok ? res.text() : Promise.reject()))
       .then((text) => {
         if (!controller.signal.aborted) set(text);
@@ -280,7 +319,12 @@ function Share({ r, tell }: Props) {
         </Button>
         <a
           className="outlineBtn"
-          href={url}
+          href={
+            md
+              ? "data:text/markdown;charset=utf-8," + encodeURIComponent(md)
+              : undefined
+          }
+          aria-disabled={!md}
           download={r.repo.split("/")[1] + "-" + r.period + ".md"}
         >
           <Download size={16} />
