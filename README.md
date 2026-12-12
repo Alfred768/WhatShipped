@@ -1,142 +1,109 @@
 # WhatShipped
 
-**What did the team deliver this week, who contributed, and what can we prove?**
+**What changed this week, who contributed, and which claims can a manager check?**
 
-WhatShipped is a proposed AI tool for drafting a weekly engineering report from a project's own GitHub activity. An engineering manager should be able to read the update, check a claim against the code, correct a milestone link and copy the result for a team update.
+WhatShipped turns its own development history into an interactive weekly report. Six merged pull requests become five updates. A manager can open a claim, read the code behind it, correct a proposed milestone link and copy the revised brief.
 
-> **Status · Planning only.** This README describes the proposed MVP and a three-day build plan. There is no working application, deployment, user study or test result to report yet.
+**[Download the interactive report](https://github.com/Alfred768/WhatShipped/raw/refs/heads/main/demo/index.html)** · [Walkthrough](docs/WALKTHROUGH.md) · [Who did what](#who-did-what) · [Run from source](#run-from-source)
 
-## How I narrowed the problem
+Save the HTML file and open it in a browser. Everything needed to read and review the snapshot is inside the file. GitHub links require a connection. The portable copy uses a saved Codex draft and browser-local decisions. A fresh download contains no submitted reviews.
 
-I started with a broad prompt from a [search engineering role](https://jobs.ebayinc.com/us/en/job/R0077548/Software-Engineer-2-Search-Backend) and the [hiring manager's post](https://www.linkedin.com/posts/adamilardi_im-hiring-a-software-engineer-2-to-join-share-7534265478869925890-wu7Z/). How could a team connect code contributions and project activity to meaningful delivery milestones? I used that question as an independent design exercise.
+## Try one decision
 
-My first idea was to retrieve the project goals and compare each merge against them. I asked how I could tell whether the change moved the project forward. Consider a PR that retries failed notifications. It may share keywords with a goal about retrying imports safely, yet do nothing to prevent duplicate imports. An urgent fix may also be valuable without a planned milestone. A percentage based on text similarity would mislead the reader.
+1. Open **Managers can trace a weekly update back to code**. [PR #2](https://github.com/Alfred768/WhatShipped/pull/2) captures source lines and [PR #8](https://github.com/Alfred768/WhatShipped/pull/8) renders them. The first capability needs both changes.
+2. Under **Review suggested link**, consider whether an offline meeting copy belongs to the traceability milestone. Click **Reject**. The summary changes and the capability moves to **Other contributions**.
+3. Click **Rebuild report**. The rejected link stays out, and the source remains available. **Undo** restores the suggestion. **Confirm** groups the work under the proposed milestone without changing the check result.
+4. Open **Report details** for the local test evidence. **Copy report** preserves the source references and the release caveat.
 
-I changed the unit of the report to a **capability**. Several PRs may enable one behavior, and one PR may touch two unrelated behaviors. The report should explain what became possible, credit the relevant people and show what remains uncertain.
+## How the requirement changed
 
-I cut the proposed week-long build to three days by prioritizing a manager's weekly update. A source drawer will let engineers check individual claims on the same page. I chose WhatShipped's own development history so a reviewer can trace a report sentence back to the work that produced the tool itself.
+I started with a question from a [search engineering role](https://jobs.ebayinc.com/us/en/job/R0077548/Software-Engineer-2-Search-Backend) and the [hiring manager's post](https://www.linkedin.com/posts/adamilardi_im-hiring-a-software-engineer-2-to-join-share-7534265478869925890-wu7Z/). How could engineers explain what shipped using code, tickets and documents? This is an independent project using only its own repository.
 
-## The report I want to read
+My first proposal compared every merge with a list of goals. It broke down on a simple example. Notification deduplication and import deduplication share a term. Work on one says little about the other. An urgent fix may have no planned goal at all. I dropped the similarity-based progress score.
 
-**Illustrative example only.** Imagine one change saves review decisions and another applies those decisions when a report is regenerated.
+I chose a **capability** as the unit of reporting. A milestone organizes capabilities. Each capability connects to one or more contributions, and each observation points to a source excerpt. The manager sees the result first and can inspect the evidence on demand. The interface avoids scoring individual engineers.
 
-> **Review decisions survive regeneration**  
-> A reviewer can reject an incorrect milestone link and regenerate the report without losing the underlying contribution. The change is merged. A test covers the repeat run, but its result is unavailable. Production availability is unknown.
+I shortened the original week-long idea to a [three-day plan](docs/PLAN.md). The sequence was to capture real work, build the review flow, then test and rehearse. The commit history records the actual timing. I deferred the separate engineer dashboard, vector search, automated sync and ranking until there is a demonstrated need.
 
-That paragraph would need both implementation changes, the relevant test source and the merge record. The report would name the contributors and link each factual claim to the matching excerpt. If the code only stores the review decision, the wording must stop at “Review decisions can be saved.”
+## Who did what
 
-| Report section | Question it answers |
-| --- | --- |
-| Executive Summary | What matters most this week? |
-| What Shipped | Which capabilities changed, who contributed and what delivery stage is supported? |
-| Milestone Progress | Which acceptance conditions gained evidence or need attention? |
-| Other Contributions | What useful work had no confirmed goal, including urgent fixes? |
-| Attention Required | Which links need review, and what proof is missing or conflicting? |
+**Gaoyi Wu, project owner.** I defined the manager's task and the requirement for actual code evidence. I chose this repository as the data source, set the scope, selected the capability-centered model and required corrections to survive regeneration. I chose the name and the single leadership view.
 
-The main actions are **Generate Report**, **View Sources**, **Confirm / Reject** and **Copy Report**. A source drawer keeps verification on the same page. Copied text retains the reporting period, source links and material caveats.
+**Design work with AI.** We considered goal matching, failure cases, a two-pass draft and how to distinguish a merged change from a tested or deployed feature. I decided which parts belonged in the first version.
 
-## Design decisions and ownership
+**OpenAI Codex.** Codex wrote the prototype code, tests, saved observations, grouped summaries and documentation. It created and merged the PRs using the authorized GitHub account and ran the local checks. The GitHub account identifies the submitter. There is no claim of hand-written implementation by the project owner or independent PR review.
 
-| Contribution | During planning |
-| --- | --- |
-| My decisions | I set the manager's weekly reporting task, required real source evidence, selected this project as the sole data source, cut the scope to three days and chose capability-centered reporting. |
-| Decisions developed with AI | We worked through a two-pass summary, optional goals, human corrections and the difference between a relevant change and proven progress. I chose which proposals to keep or defer. |
-| AI assistance | AI challenged the original assumptions, suggested alternative designs and failure cases, and drafted this document from our discussion. |
-| Implementation ownership | Pending. During the build, record each meaningful change with its PR, the human decision or code contribution, AI assistance, what was revised and how it was checked. |
-
-## How the evidence will work
-
-**A milestone groups capabilities. A capability explains an observable change. A contribution supplies evidence.** Contributor names come from repository metadata. A person's name alone cannot support a technical claim.
-
-| Input | Minimum information | Purpose |
+| Owner's requirement | Implementation by Codex | Evidence |
 | --- | --- | --- |
-| Main-branch changes | PR, commit SHA, author, merge time, file, diff hunk and pinned source link | Establish what changed and who contributed. Count a merged PR once even when several commits support it. |
-| Issues and technical notes | Issue link, dated excerpt, document revision and section | Explain intent, constraints and changes in scope. |
-| Optional milestone definitions | Version, stable criterion ID, expected behavior and required proof | Define what would count as progress. |
-| Tests and release records | Named assertion, actual result, tested SHA and environment when available | Distinguish implementation, verification and release. |
-| Review and report history | Source IDs, suggested link, decision, input version and report cutoff | Reproduce the report and preserve human corrections. |
+| Trace claims to actual code | First-parent collection and bounded, revision-pinned excerpts | [Issue #1](https://github.com/Alfred768/WhatShipped/issues/1) · [PR #2](https://github.com/Alfred768/WhatShipped/pull/2) |
+| Group work into capabilities | Observation and group validation, local model adapter and cache | [Issue #3](https://github.com/Alfred768/WhatShipped/issues/3) · [PR #4](https://github.com/Alfred768/WhatShipped/pull/4) |
+| Preserve corrections | Versioned report payloads and a SQLite decision log | [Issue #5](https://github.com/Alfred768/WhatShipped/issues/5) · [PR #6](https://github.com/Alfred768/WhatShipped/pull/6) |
+| Keep the workflow on one page | React dashboard, evidence drawer, filtering and copy action | [Issue #7](https://github.com/Alfred768/WhatShipped/issues/7) · [PR #8](https://github.com/Alfred768/WhatShipped/pull/8) |
+| Bring a portable report to a meeting | Self-contained HTML export with prior decisions removed | [Issue #9](https://github.com/Alfred768/WhatShipped/issues/9) · [PR #10](https://github.com/Alfred768/WhatShipped/pull/10) |
+| Test the critical path | API, source, failure-mode and review checks | [Issue #11](https://github.com/Alfred768/WhatShipped/issues/11) · [PR #12](https://github.com/Alfred768/WhatShipped/pull/12) |
 
-### Two model passes followed by validation and review
+## How a report is assembled
 
-Separating these passes lets me inspect a bad summary, find the underlying observation and reprocess a single change. It also avoids sending a week's worth of raw diffs to the model every time someone corrects one link.
+1. **Collect.** [history.py](backend/history.py) walks local `main` in first-parent order for an inclusive UTC window of up to 31 days. It reads added Git ranges, [work notes](docs/WORK.md) and [versioned acceptance criteria](docs/GOALS.json). The sample uses [archived GitHub metadata](data/origins.json). Commits marked `Context: yes` cover setup, archiving, documentation and demo maintenance outside the six implementation PRs.
+2. **Draft.** [analysis.py](backend/analysis.py) first extracts observations from individual changes, then groups observations by capability. The [saved draft](data/drafts.json) covers exact local and public squash revisions. It was prepared by Codex from the project excerpts. With no matching draft or model, new work falls back to a source-only entry. A change with no usable excerpt triggers a warning.
+3. **Check.** The backend requires known citation IDs, exact quote matches and complete group membership. It rejects some unsupported delivery language. A valid quotation can still be misinterpreted, so readers can inspect the pinned source. A merge, a local test run and a production deployment are distinct claims.
+4. **Review.** [report.py](backend/report.py) keeps immutable report payloads and overlays the latest decisions. The key includes revisions, observation IDs, citations and the milestone definition. Changing the criterion prompts another review. Repeating the same decision is idempotent. [The view](web/model.ts) recalculates grouping, summary and copied text.
 
-1. **Understand each change.** Fetch the relevant diff, linked issue and document passages. Ask the model for a short technical explanation, evidence IDs and gaps. A PR can produce multiple distinct observations.
-2. **Group by capability.** Give the model the structured observations, relevant earlier evidence and optional project goals. Ask it to combine related work, retain supporting IDs and propose uncertain goal links with a short reason.
-3. **Check before rendering.** Application code resolves citations against saved excerpts, checks dates and revisions, computes supported statuses and filters out unsupported claims. A reviewer checks whether the words accurately describe the cited behavior.
-4. **Apply corrections.** Confirming a link changes grouping only. Rejecting a link keeps the contribution under another confirmed goal or Other Contributions. Save the decision and refresh affected text, including the executive summary. Reuse the decision on identical inputs and flag material changes for review.
+### What counts as progress?
 
-### What counts as progress
+A named check counts only when its tested revision matches the report cutoff and its run date falls on or before the cutoff. A matching pass shows **Check passed**. A failing check or missing proof for related code shows **Needs attention**. Without matching changes or a result the status is **No new evidence**.
 
-Compare the same acceptance condition before and after the reporting window. Keep evidence of implementation, a passing behavioral test and a deployment to a named environment separate.
+The first report has no baseline and explicitly says **First snapshot**. Later windows can show **Progress made** for related work with a passing check against an unchanged criterion. A changed criterion gets **Scope changed**. The prototype does not infer regressions from deletion counts or test failures. It has no deployment feed.
 
-| Visible status | Decision rule |
+## Run from source
+
+Use a full Git clone with `main` checked out, Python 3.11 or 3.12, Node.js 22.18+ and npm. Run the following in a POSIX shell.
+
+```sh
+git clone https://github.com/Alfred768/WhatShipped.git
+cd WhatShipped
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install -r requirements.txt
+npm install --package-lock=false
+npm run demo
+```
+
+Open the generated `WhatShipped.html`. The command builds the frontend, records named checks against a clean local main revision, exports the original build week and exercises the compiled interface in a simulated DOM. The checked-in [meeting copy](demo/index.html) is also available without setup.
+
+For a live local service, run the following after building.
+
+```sh
+python3 -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
+```
+
+Open [the local dashboard](http://127.0.0.1:8000). Select **Reporting period** using the date button, then **Replay the original build week** if the current week is empty. The reporting window is December 7–12, 2026 UTC. The six PRs merged on December 12 UTC. A run performed after the historical cutoff will correctly show missing verification for that period. The exported meeting copy preserves its original run.
+
+| Command or option | Effect |
 | --- | --- |
-| Progress made | New code or test evidence supports a specific condition. Say exactly which. |
-| Needs attention | Required proof is missing, stale, conflicting or failing. A previously working behavior needs affirmative evidence of loss before calling it a regression. |
-| No new evidence | The covered sources add no relevant evidence for the condition. Incomplete collection must be disclosed. |
+| `npm test` | Run isolated Python and TypeScript logic checks without updating recorded proof. |
+| `python3 -m backend.verify` | Require a clean main checkout and record named local test results. |
+| `python3 -m backend.export` | Write a portable report for the current UTC week. Optional `--start` and `--end` accept ISO dates. |
+| `WHATSHIPPED_MODEL` | Set to an installed Ollama model name before starting the service to request fresh JSON drafts over loopback. |
+| `WHATSHIPPED_GITHUB=Alfred768/WhatShipped` | Refresh PR and issue metadata via GitHub on generation. An optional `WHATSHIPPED_GITHUB_TOKEN` stays on the server. |
 
-Flag a changed requirement separately as **Scope changed**. Preserve the previous version. With no baseline, describe the current evidence and leave the direction unknown. With no goals, still generate the report. A similarity score, closed issue or accepted suggestion cannot establish completion.
+The API reads the local Git checkout. Update local main before generating if the remote has changed. The default path needs no GitHub token or model key. Keep this single-reviewer service on loopback. Its local database and checks are ignored by Git.
 
-## Three-day build plan
+## Verification and self-review
 
-The proposed stack is React and TypeScript for the report, Python and FastAPI for collection and analysis, and SQLite for evidence and decisions. One application and one database are sufficient for the first demo. Keep the GitHub reader, model adapter, status rules and report renderer independently testable.
+The [tested source tree](https://github.com/Alfred768/WhatShipped/commit/2b33a3fd6c2a110d714182907897a170288e2835) matches the local implementation used for the downloadable report. Local authoring commits and public squash commits have different IDs. The file hashes for each PR were compared before recording the mapping. The portable report retains the local test SHA and links each source to its public merge SHA.
 
-<details>
-<summary><strong>Day 1 · Capture real work and produce a first draft</strong></summary>
+**Local results** · 15 Python tests and 3 TypeScript logic tests passed. The compiled report also passed a [simulated DOM walkthrough](tests/smoke.mjs). These checks cover the following six acceptance cases.
 
-1. Define two small milestones in a versioned project note. **Traceable weekly report** requires a claim that opens its original source. **Reviewable milestone links** requires a rejected association to stay rejected after regeneration while the contribution remains visible.
-2. Open genuine issues before building each slice. Capture decisions in short technical notes. Use normal PRs for real changes, preserving actual authors, diffs and test records from the start. Do not manufacture activity to populate the report.
-3. Implement manual sync for one repository and its main branch. Read the selected period in order, including squash merges. Store stable source IDs and a sync checkpoint. Repeating a sync must not duplicate work.
-4. Save an initial evidence snapshot independently of the model. Keep the report cutoff separate from its generation time. Historical replays should be labeled. Preserve legitimate changes with no ticket or milestone.
-5. Implement the first model pass and validate the returned source IDs. Cache by source revision, document version, verification results and model configuration. Mark omitted context on large diffs and preserve evidence when generation fails.
-6. Implement the second pass and render an English draft. Keep tentative links separate from confirmed progress. Record actual usage and generation time when available.
-
-**Done when** a real change can be traced from an issue or technical note through a diff to a cited report sentence, and rerunning collection produces no duplicate contribution.
-
-</details>
-
-<details>
-<summary><strong>Day 2 · Make the report usable and correctable</strong></summary>
-
-1. Build one report page with a reporting period, repository, cutoff and coverage note. Lead with the executive summary. Show contributors next to each capability.
-2. Open a source drawer from a claim. Show the supporting excerpt, revision, line range, source link and any missing verification. Keep the user's place in the report.
-3. Apply the status rules to versioned criteria. Show unmatched maintenance work separately and keep a usable empty state when no goals exist.
-4. Show a proposed link and its rationale. Persist Confirm or Reject, update the affected report sections and check that the corrected grouping survives a refresh and a repeat run.
-5. Implement Copy Report. Check that the exported update preserves qualifications and can be understood without the dashboard.
-6. Ask one developer to identify a delivery, verify its source and find a gap without coaching. Record one point of confusion, propose a fix and arrange a retest. If nobody is available, label the walkthrough as a self-review.
-
-**Done when** someone can generate, verify, correct and copy a report without opening a separate engineering dashboard.
-
-</details>
-
-<details>
-<summary><strong>Day 3 · Test the critical path and prepare the demonstration</strong></summary>
-
-1. Run the six checks below. Save the source snapshot, expected behavior, actual output and any failure. Keep synthetic fault cases separate from genuine Git history.
-2. Fix the most consequential issue observed on Day 2 and repeat the task. Record the feedback, decision, change and outcome. A single user provides qualitative evidence.
-3. Deploy a read-only demonstration with isolated review state, or prepare a local fallback if hosting is unavailable. Check source links, avoid exposing secrets and verify that decisions persist across restarts.
-4. Update this README with actual setup instructions, a working demo link if available, ownership by PR, test results, known limitations and one example of an AI suggestion that was checked or revised. Keep a small contribution log with the change, human work, AI work, verification and PR link.
-5. Rehearse a 90-second walkthrough and a five-minute version. Show the weekly report, one grouped capability, its source evidence and one correction. Have a saved report and short backup recording ready. Keep rollback and missing-test scenarios for follow-up questions.
-
-**Done when** a reviewer can run the demo, inspect its real sources, repeat a correction and understand which work I did and how I used AI.
-
-</details>
-
-## Minimum acceptance checks
-
-All checks are planned. No results have been recorded.
-
-| Case | Expected behavior |
+| Scenario | Observed behavior |
 | --- | --- |
-| Two PRs support one capability | One delivery entry credits both contributions and retains both links. |
-| A relevant change lacks an explicit link | Suggest a milestone with a reason and await review. |
-| A reviewer rejects a wrong link | The correction survives regeneration. The contribution remains visible. |
-| An urgent fix has no goal | Include it under Other Contributions. |
-| A change is merged but the matching test result is missing | Report the merge and the gap. Withhold verification and release claims. |
-| A citation is missing or points to the wrong excerpt | Block or qualify the affected claim and expose the evidence gap. |
+| Two PRs enable one capability | One update links to both #2 and #8. |
+| A plausible link lacks an explicit goal | The meeting copy appears as a suggestion with a reason. |
+| A reader rejects that link | The work survives reconnecting and regenerating. The copied report places it under Other contributions. |
+| An urgent fix has no goal | An isolated fixture stays visible without a milestone. |
+| A merge lacks a matching test run | The report withholds a passing status, including for stale results. |
+| A model quote is invalid | The unsupported claim is withheld and a warning is visible. |
 
-If time permits, replay a confirmed rollback and a scope expansion. Compare a commit-message-only summary with the evidence-backed report on the same real case. Publish the differences and failures actually observed.
+**One defect found in self-review.** Exporting the previous week could make the empty report the dashboard's latest result. Export now works against a temporary database copy. A [regression test](tests/test_report.py) checks the original report ID and row count.
 
-## After the first demo
-
-Use feedback to decide whether to add an engineer-facing evidence explorer, search with retrieval and ranking, automatic synchronization or multiple repositories. The first build deliberately keeps one report, manual generation and a small set of checks. New merges should update the evidence available at the next sync without forcing another full report.
+**Limits.** The live model transport was tested with a controlled response and a simulated outage. No real Ollama inference, independent user study, production deployment or browser layout audit is claimed. The collector samples added lines and can miss deletion-only changes. The next step is an uncoached developer review using the [walkthrough](docs/WALKTHROUGH.md).
