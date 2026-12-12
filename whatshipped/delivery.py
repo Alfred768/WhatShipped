@@ -197,6 +197,7 @@ def briefs(db, model, r, phase):
             groups = []
             summaries = []
             receipts = []
+            alerts = []
             for i in range(0, len(chosen), 14):
                 batch = chosen[i : i + 14]
                 try:
@@ -219,6 +220,8 @@ def briefs(db, model, r, phase):
                         if not model.key
                         else "AI output unavailable or invalid"
                     )
+                    if warning not in alerts:
+                        alerts.append(warning)
                     if warning not in r["alerts"]:
                         r["alerts"].append(warning)
                     groups.extend(
@@ -232,7 +235,7 @@ def briefs(db, model, r, phase):
                         for e in batch
                     )
             r["briefs"][scope + key] = dict(
-                groups=groups, summary=" ".join(summaries), receipts=receipts
+                groups=groups, summary=" ".join(summaries), receipts=receipts, alerts=alerts
             )
 
 

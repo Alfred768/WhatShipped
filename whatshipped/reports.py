@@ -241,7 +241,9 @@ def project(r, period=None, scope="all"):
         outcomes=outcomes(groups, milestones),
         openIds=[p["id"] for p in opened],
         planIds=[p["id"] for p in prs if p["id"] in author_prs],
-        alerts=r["alerts"],
+        # Earlier snapshots kept only a global warning. A raw group marks
+        # the selection that actually fell back, even in those snapshots.
+        alerts=brief.get("alerts", r["alerts"] if any(g.get("raw") for g in groups) else []),
         receipts=[r["receipts"][i] for i in brief["receipts"]],
         sync=dict(
             calls=r["calls"],

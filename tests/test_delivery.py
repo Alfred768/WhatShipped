@@ -347,3 +347,25 @@ def test_public_repository_switch(client, monkeypatch):
     assert client.get("/api/report?repo=sample/demo").status_code == 404
     assert client.get("/api/status?repo=sample/demo").json()["version"] == 0
     assert client.get("/api/report").json()["repo"] == NAME
+
+
+def test_failed_brief_does_not_mark_other_dates_or_scopes(source):
+    _, db = source
+
+    class FirstBriefFails(Model):
+        def infer(self, *args):
+            self.invalid = not hasattr(self, "seen")
+            self.seen = True
+            return super().infer(*args)
+
+    snapshot = delivery.sync(db, model=FirstBriefFails())
+    # The all-contributor weekly brief is generated first.
+    for legacy in (False, True):
+        if legacy:
+            for brief in snapshot["briefs"].values():
+                brief.pop("alerts", None)
+        assert reports.project(snapshot)["alerts"]
+        assert not reports.project(snapshot, scope="mine")["alerts"]
+        assert not reports.project(snapshot, "daily-2026-12-11")["alerts"]
+        assert not reports.project(snapshot, "daily-2026-12-12")["alerts"]
+        assert reports.project(snapshot)["stats"]["merged"] == 2
