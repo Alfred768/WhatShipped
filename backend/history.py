@@ -130,12 +130,35 @@ def excerpts(sha, body):
     return result[:4], sum(x[2] for x in options)
 
 
+PUBLIC = "Alfred768/WhatShipped"
+
+
+def archived_links(data, origin, cutoff):
+    """Map authoring commits to reviewed squash merges with matching file blobs."""
+    if origin["merged"][:10] > cutoff:
+        return
+    root = "https://github.com/" + PUBLIC
+    data["origin"] = origin["sha"]
+    for clip in data["clips"]:
+        clip["url"] = (root + "/blob/" + origin["sha"] + "/" + clip["path"] +
+                       "#L%d-L%d" % (clip["start"], clip["end"]))
+    saved = [dict(kind="Pull request", number=origin["pr"], title=origin["title"],
+                  author=origin["author"], at=origin["merged"], url=root+"/pull/"+str(origin["pr"])),
+             dict(kind="Issue", number=origin["issue"], title=origin["issue_title"],
+                  at=origin["opened"], url=root+"/issues/"+str(origin["issue"]))]
+    known = {x["url"] for x in data["links"]}
+    data["links"].extend(x for x in saved if x["url"] not in known and x["at"][:10] <= cutoff)
+
+
 def collect(db, start, end, refresh=False):
     if end < start:
         raise ValueError("The end date precedes the start date.")
     # Reconcile the small first-parent log so a missed sync cannot hide work.
     log = git("log", "--first-parent", "--reverse", "--format=%H%x09%ct", "main")
     cutoff, baseline, changes, missing = None, None, [], []
+    archive = ROOT / "data" / "origins.json"
+    saved = json.loads(archive.read_text()) if archive.exists() and REPO in ("", PUBLIC) else []
+    origins = {key:o for o in saved for key in (o["sha"], o["local"])}
     for row in log.splitlines():
         sha, timestamp = row.split("\t")
         when = datetime.fromtimestamp(int(timestamp), timezone.utc)
@@ -164,15 +187,18 @@ def collect(db, start, end, refresh=False):
                         goal=tag("Goal"), group=tag("Capability"), clips=clips,
                         lines=lines, links=[], context_only=tag("Context")=="yes" or not item and not message.strip() and subject.startswith("Record the owner's reporting requirements"))
             db.execute("INSERT OR REPLACE INTO evidence VALUES(?,?)", (key,json.dumps(data)))
-        if REPO and (refresh or not record):
+        origin = origins.get(sha)
+        if REPO and (refresh or not record) and not data["context_only"]:
             try:
-                data["links"] = enrich(sha,end)
+                data["links"] = enrich(origin["sha"] if origin else sha,end)
                 data.pop("incomplete",None)
                 db.execute("INSERT OR REPLACE INTO evidence VALUES(?,?)", (key,json.dumps(data)))
             except (OSError, ValueError, KeyError):
                 data["incomplete"] = True
                 db.execute("INSERT OR REPLACE INTO evidence VALUES(?,?)", (key,json.dumps(data)))
         data["links"] = [x for x in data["links"] if x["at"][:10]<=end]
+        if origin:
+            archived_links(data, origin, end)
         if data.get("incomplete"):
             missing.append(sha[:8])
         if not data["context_only"]:
@@ -183,7 +209,7 @@ def collect(db, start, end, refresh=False):
     def goals(ref):
         return json.loads(at(ref,"docs/GOALS.json") or "[]") if ref else []
     return dict(start=start,end=end,head=cutoff,base=baseline,changes=changes,
-                goals=goals(cutoff),previous=goals(baseline),missing=missing,repo=REPO or "WhatShipped")
+                goals=goals(cutoff),previous=goals(baseline),missing=missing,repo=REPO or PUBLIC)
 
 
 def window():

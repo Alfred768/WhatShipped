@@ -1,0 +1,211 @@
+{
+  "author": "OpenAI Codex",
+  "observations": {
+    "89300ce097770c82b501d60542446ae206a9734a": [
+      {
+        "clip": 1,
+        "quote": "sample = data[first:min(first+14, start-1+count)]",
+        "summary": "Each excerpt keeps its path, line range and revision."
+      },
+      {
+        "clip": 2,
+        "quote": "def enrich(sha, cutoff):",
+        "summary": "PR metadata is limited to merges into main by the reporting cutoff."
+      }
+    ],
+    "75484b83a371e353339b8c3da803e7d1db920da7": [
+      {
+        "clip": 0,
+        "quote": "def validate_observations(change, entries):",
+        "summary": "An observation needs a known excerpt and a matching quote."
+      },
+      {
+        "clip": 1,
+        "quote": "def validate_groups(entries, observations, goals):",
+        "summary": "The grouping step rejects duplicate and unknown observation IDs."
+      }
+    ],
+    "535456368ffc850eee0245f0fa81ac089c3ce618": [
+      {
+        "clip": 0,
+        "quote": "def review(db,report_id,key,action):",
+        "summary": "Review actions are stored by suggestion key."
+      },
+      {
+        "clip": 1,
+        "quote": "def attach(db,report):",
+        "summary": "Rebuilding a report reattaches saved decisions to matching proposals."
+      }
+    ],
+    "1c0f5e7422924a47f538de6b90683d8627c44904": [
+      {
+        "clip": 0,
+        "quote": "{x.clips.map((s,i)=><details key={i} open={i===0}>",
+        "summary": "The report opens numbered code excerpts with links to GitHub."
+      },
+      {
+        "clip": 2,
+        "quote": "export function exportText(r:Report){",
+        "summary": "Copied updates include evidence references."
+      }
+    ],
+    "04aa15f53aeb930dd862fe8618330f1305c30b63": [
+      {
+        "clip": 0,
+        "quote": "def embed(html, reports):",
+        "summary": "The HTML export embeds the report and strips prior review decisions."
+      },
+      {
+        "clip": 1,
+        "quote": "reports = [build(db, args.start, args.end)]",
+        "summary": "A meeting copy uses the built dashboard and saved report data."
+      }
+    ],
+    "7beea7d349fb3a6b06d6c1b894451fdf040dd0dd": [
+      {
+        "clip": 1,
+        "quote": "sample = data[first:min(first+14, start-1+count)]",
+        "summary": "Each excerpt keeps its path, line range and revision."
+      },
+      {
+        "clip": 2,
+        "quote": "def enrich(sha, cutoff):",
+        "summary": "PR metadata is limited to merges into main by the reporting cutoff."
+      }
+    ],
+    "36f5166d87dbe26f0a6a7f0917094adad2eb1387": [
+      {
+        "clip": 0,
+        "quote": "def validate_observations(change, entries):",
+        "summary": "An observation needs a known excerpt and a matching quote."
+      },
+      {
+        "clip": 1,
+        "quote": "def validate_groups(entries, observations, goals):",
+        "summary": "The grouping step rejects duplicate and unknown observation IDs."
+      }
+    ],
+    "ac6e7cafb283dbe00162e82d30a51ee5d7d9ce1a": [
+      {
+        "clip": 0,
+        "quote": "def review(db,report_id,key,action):",
+        "summary": "Review actions are stored by suggestion key."
+      },
+      {
+        "clip": 1,
+        "quote": "def attach(db,report):",
+        "summary": "Rebuilding a report reattaches saved decisions to matching proposals."
+      }
+    ],
+    "3a7964cbf8d40f2e3296770380a9e9b3900a8c02": [
+      {
+        "clip": 0,
+        "quote": "{x.clips.map((s,i)=><details key={i} open={i===0}>",
+        "summary": "The report opens numbered code excerpts with links to GitHub."
+      },
+      {
+        "clip": 2,
+        "quote": "export function exportText(r:Report){",
+        "summary": "Copied updates include evidence references."
+      }
+    ],
+    "e17fcfce15b166dfcd9ad3f1310cca6bb1ee2079": [
+      {
+        "clip": 0,
+        "quote": "def embed(html, reports):",
+        "summary": "The HTML export embeds the report and strips prior review decisions."
+      },
+      {
+        "clip": 1,
+        "quote": "reports = [build(db, args.start, args.end)]",
+        "summary": "A meeting copy uses the built dashboard and saved report data."
+      }
+    ]
+  },
+  "groups": [
+    {
+      "title": "Managers can trace a weekly update back to code",
+      "body": "Open a claim to see the relevant lines, the GitHub change and the work item. Copied updates keep the source references.",
+      "members": [
+        "89300ce09777.0",
+        "89300ce09777.1",
+        "1c0f5e742292.0",
+        "1c0f5e742292.1"
+      ],
+      "suggestion": "",
+      "why": ""
+    },
+    {
+      "title": "Review decisions carry over to the next report",
+      "body": "The report looks up saved decisions when it encounters the same proposed milestone link again.",
+      "members": [
+        "535456368ffc.0",
+        "535456368ffc.1"
+      ],
+      "suggestion": "",
+      "why": ""
+    },
+    {
+      "title": "Drafts with invalid citations are flagged",
+      "body": "The report builder checks quotes against code excerpts and rejects groups with unknown or repeated references.",
+      "members": [
+        "75484b83a371.0",
+        "75484b83a371.1"
+      ],
+      "suggestion": "",
+      "why": ""
+    },
+    {
+      "title": "A meeting copy opens offline",
+      "body": "A single HTML file carries the report and its evidence. Previous review decisions stay out of the shared copy.",
+      "members": [
+        "04aa15f53aeb.0",
+        "04aa15f53aeb.1"
+      ],
+      "suggestion": "M1",
+      "why": "The file includes source evidence. Should offline access count toward the traceable report milestone?"
+    },
+    {
+      "title": "Managers can trace a weekly update back to code",
+      "body": "Open a claim to see the relevant lines, the GitHub change and the work item. Copied updates keep the source references.",
+      "members": [
+        "7beea7d349fb.0",
+        "7beea7d349fb.1",
+        "3a7964cbf8d4.0",
+        "3a7964cbf8d4.1"
+      ],
+      "suggestion": "",
+      "why": ""
+    },
+    {
+      "title": "Review decisions carry over to the next report",
+      "body": "The report looks up saved decisions when it encounters the same proposed milestone link again.",
+      "members": [
+        "ac6e7cafb283.0",
+        "ac6e7cafb283.1"
+      ],
+      "suggestion": "",
+      "why": ""
+    },
+    {
+      "title": "Drafts with invalid citations are flagged",
+      "body": "The report builder checks quotes against code excerpts and rejects groups with unknown or repeated references.",
+      "members": [
+        "36f5166d87db.0",
+        "36f5166d87db.1"
+      ],
+      "suggestion": "",
+      "why": ""
+    },
+    {
+      "title": "A meeting copy opens offline",
+      "body": "A single HTML file carries the report and its evidence. Previous review decisions stay out of the shared copy.",
+      "members": [
+        "e17fcfce15b1.0",
+        "e17fcfce15b1.1"
+      ],
+      "suggestion": "M1",
+      "why": "The file includes source evidence. Should offline access count toward the traceable report milestone?"
+    }
+  ]
+}

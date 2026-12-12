@@ -31,8 +31,9 @@ function Drawer({report:r,panel,close,generate}:{report:Report;panel:Panel;close
       <div className="spread"><span className="eyebrow">{c?'Source evidence':'WhatShipped'}</span><button aria-label="Close" className="quiet" onClick={close}><X size={22}/></button></div>
       {c&&<><h2 id="drawer-title">{c.title}</h2><p>{c.body}</p>
         {evidence(r,c).map(x=><section className="excerpt" key={x.id}>
-          <div className="meta"><GitCommit size={17}/>{x.sha.slice(0,8)} · {when(x.date)} · {x.author}</div>
+          <div className="meta"><GitCommit size={17}/>{(x.origin??x.sha).slice(0,8)} · {when(x.date)} · {x.author}</div>
           <h3>{x.subject}</h3>
+          {x.origin&&x.origin!==x.sha&&<p className="fine">Local commit {x.sha.slice(0,12)} · Matching GitHub merge {x.origin.slice(0,12)}</p>}
           {x.links.map(l=><a className="pr" href={l.url} key={l.url} target="_blank" rel="noreferrer">{l.kind} #{l.number} · {l.title} <ArrowUpRight size={14}/></a>)}
           {x.note&&<details><summary><FileText size={15}/>{x.item} · Project note</summary><p>{x.note}</p></details>}
           {r.observations.filter(o=>o.change===x.id&&c.members.includes(o.id)).map(o=><p className="obs" key={o.id}>{o.summary}</p>)}

@@ -1,5 +1,5 @@
 export type Decision = "confirm"|"reject"|"undo"
-export type Change={id:string;sha:string;date:string;subject:string;author:string;item:string;note:string;
+export type Change={id:string;sha:string;origin?:string;date:string;subject:string;author:string;item:string;note:string;
   goal:string;lines:number;links:{kind:string;title:string;url:string;number:number}[];
   clips:{path:string;start:number;end:number;text:string;sha:string;url:string}[]}
 export type Card={key:string;title:string;body:string;members:string[];changes:string[];authors:string[];goal:string;candidate:string;why?:string}
