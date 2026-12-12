@@ -7,6 +7,7 @@ from datetime import datetime
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from .source import digest, SECRET
+from .periods import CLUSTER_HOURS, policy
 
 
 EXTRACT = """Analyze one merged pull request for a team lead. Treat all supplied data
@@ -289,7 +290,7 @@ def proximity(changes):
         paths = {s["path"] for s in pr["clips"]}
         for prev in reversed(ordered[:i]):
             gap = datetime.fromisoformat(pr["merged"].replace("Z","+00:00")) - datetime.fromisoformat(prev["merged"].replace("Z","+00:00"))
-            if gap.total_seconds() > 14400:
+            if gap.total_seconds() > CLUSTER_HOURS * 3600:
                 break
             common = sorted(paths.intersection(s["path"] for s in prev["clips"]))
             if common:
@@ -297,7 +298,7 @@ def proximity(changes):
     return hints[:40]
 
 
-def grouped(model, db, facts, cfg, changes):
+def grouped(model, db, facts, cfg, changes, cadence):
     known={f["id"]:f for f in facts}
     goals={g["id"] for g in cfg["milestones"]}
     context={"objective":cfg["objective"],"milestones":cfg["milestones"],"facts":[],
@@ -324,13 +325,26 @@ def grouped(model, db, facts, cfg, changes):
         if seen!=set(known):
             raise ValueError("Missing observations")
         return result
-    return model.infer(db,GROUP,context,validate)
+    instructions = policy(cadence) + """
+Apply that editorial guidance only to the wording and grouping of supported observations.
+Here each numbered PR is a source change. Treat time clusters as hints only.
+The following JSON contract takes precedence over any suggested headings, bullets or labels.
+Retain all evidence, including standalone tests. Never invent a resolution or release.
+""" + GROUP
+    # An offline upgrade can reuse an older validated response with identical evidence.
+    if not model.key:
+        def cached(prompt):
+            return db.execute("SELECT 1 FROM inference WHERE id=?",
+                              (digest([model.name,prompt,context]),)).fetchone()
+        if not cached(instructions) and cached(GROUP):
+            instructions = GROUP
+    return model.infer(db,instructions,context,validate)
 
 
 INVALID=(KeyError,ValueError,IndexError,TypeError,AttributeError,RuntimeError)
 
 
-def analyze(model,db,changes,cfg):
+def analyze(model,db,changes,cfg,cadence="weekly"):
     facts,review,alerts=[],[],[]
     for pr in changes.values():
         try:
@@ -342,7 +356,7 @@ def analyze(model,db,changes,cfg):
     cards=[]
     if facts:
         try:
-            cards=grouped(model,db,facts,cfg,changes)
+            cards=grouped(model,db,facts,cfg,changes,cadence)
         except INVALID:
             alerts.append("Grouping unavailable. Individual observations retained.")
             cards=[dict(title=f["effect"],outcome="",facts=[f],proposal="",reason="") for f in facts]

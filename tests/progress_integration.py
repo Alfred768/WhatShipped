@@ -12,7 +12,8 @@ from whatshipped import store, server
 from whatshipped.pipeline import publish, collect_history, document_at_merge
 from whatshipped.source import GitHub
 from whatshipped.model import DeepSeek
-from whatshipped.brief import periods
+from whatshipped.brief import periods, title
+from whatshipped.periods import span
 
 
 async def check():
@@ -37,7 +38,7 @@ async def check():
                 pr = source.get("/pulls/2")
                 from whatshipped.source import assemble
                 data = assemble(cfg, pr, list(source.pages("/pulls/2/files")), [])
-                assert data["clips"]
+                assert data["clips"] and data["patch_index"]
                 with db:
                     db.execute("INSERT INTO contributions VALUES(?,?,?,?,?)",
                                (cfg["project"],2,data["sha"],data["updated"],json.dumps(data)))
@@ -60,8 +61,15 @@ async def check():
             for report in reports:
                 url = "/reports/" + str(report["id"])
                 assert "ws-assets/widget.js" in (await client.get(url)).text
-                assert "PR #2" in (await client.get("/api/v1"+url)).json()["content"]
-                assert (await client.get(server.API+url)).json()["pending"] == [2]
+                native = (await client.get("/api/v1"+url)).json()
+                report_body = (await client.get(server.API+url)).json()
+                assert "PR #2" in native["content"]
+                assert report_body["pending"] == [2]
+                assert native["title"] == title(report_body)
+                assert span(report_body["period"]) in native["content"]
+                assert sum(d["count"] for d in report_body["calendar"]) == 1
+                assert report_body["changes"][0]["patch_index"]
+                assert len(report_body["calendar"]) == (7 if report_body["period"].startswith("weekly") else 1)
             print("Progress login, mirror, GitHub, publication, readback and idempotency passed.")
 
 

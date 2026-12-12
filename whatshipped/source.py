@@ -4,6 +4,7 @@ import json
 import os
 import re
 import time
+from .upstream import pr_agent_patch as patches
 from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -13,7 +14,6 @@ SENSITIVE = re.compile(r"(^|/)(\.env(?:\.|$)|credentials|secrets?\.|id_rsa)|\.(p
 GENERATED = re.compile(r"(^|/)(dist|build|node_modules|vendor)/|\.min\.(js|css)$|(?:-lock\.json|\.lock|pnpm-lock.yaml)$")
 SECRET = re.compile(r"(?:sk-|gh[pousr]_|github_pat_)[A-Za-z0-9_-]{12,}|-----BEGIN .*PRIVATE KEY-----")
 CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", re.I)
-HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 MAX_CHARS = 14000
 
 
@@ -32,10 +32,10 @@ def clean(value, limit=800):
 def lines(patch):
     """Yield side, actual GitHub line number and text. Preserve both sides of deletions."""
     old = new = None
-    for line in patch.splitlines():
-        m = HUNK.match(line)
+    for line in patches.split_diff_lines(patches.to_hunk_only_patch(patch)):
+        m = patches.RE_HUNK_HEADER.match(line)
         if m:
-            old, new = map(int, m.groups())
+            _, _, _, old, new = patches.extract_hunk_headers(m)
         elif old is not None and line:
             if line[0] == "+":
                 yield "R", new, line[1:]
@@ -64,7 +64,15 @@ def evidence(files, link, expected, budget=MAX_CHARS):
             gaps.append(clean(path, 180) + " · budget")
             continue
         # Sample multiple hunks and multiple files rather than filling the window from one.
+        patch = patches.to_hunk_only_patch(patch)
         candidates = list(lines(patch))
+        # Cross-check our dual-sided anchors against PR-Agent's new-side numbering.
+        numbered = patches.decouple_and_convert_to_hunks_with_lines_numbers(patch, None)
+        right = {row for row in patches.split_diff_lines(numbered) if re.match(r"^\d+ \+", row)}
+        if (sum(patches.count_patch_lines(patch)) != len(candidates) or
+                any(f"{n} +{text}" not in right for side,n,text in candidates if side == "R")):
+            gaps.append(clean(path, 180) + " · patch numbering mismatch")
+            continue
         usable = [(s,n,t) for s,n,t in candidates if t.strip() and not SECRET.search(t)]
         if len(usable) < sum(bool(t.strip()) for _,_,t in candidates):
             gaps.append(clean(path, 180) + " · redacted")
@@ -107,6 +115,11 @@ def assemble(config, pr, files, tickets, gaps=()):
             "author":pr["user"]["login"] if pr.get("user") else "unknown",
             "title":clean(pr["title"],200), "body":clean(pr.get("body"),1200),
             "url":link, "tickets":tickets, "clips":clips, "gaps":list(gaps)+omitted,
+            "patch_index": [{"path":clean(f["filename"],250),
+                            "digest":hashlib.sha256(f["patch"].encode()).hexdigest(),
+                            "counts":patches.count_patch_lines(patches.to_hunk_only_patch(f["patch"]))}
+                            for f in files if f.get("patch") and not SENSITIVE.search(f["filename"])
+                            and not GENERATED.search(f["filename"]) and not SECRET.search(f["filename"])],
             "files":len(files), "commits":int(pr.get("commits",1)), "updated":pr.get("updated_at",pr["merged_at"])})
 
 

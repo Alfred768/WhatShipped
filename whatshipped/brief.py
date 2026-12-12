@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from .model import analyze
 from .store import save_report, report
 from .grounding import qualify
+from .periods import days, highlights, span
 import json
 
 
@@ -23,7 +24,7 @@ def periods(db,cfg,model):
     for key in sorted(grouped,key=lambda k:(k[7:] if k.startswith('weekly') else k[6:],k)):
         prs=sorted(grouped[key],key=lambda p:(p["merged"],p["number"]))
         changes={p["number"]:p for p in prs}
-        body=analyze(model,db,changes,cfg)
+        body=analyze(model,db,changes,cfg,key.split("-",1)[0])
         items=[{k:v for k,v in p.items() if k!="clips"} for p in prs]
         save_report(db,key,qualify(dict(**body,config=cfg,period=key,changes=items)))
     return len(grouped)
@@ -41,6 +42,7 @@ def view(db,key):
             card["section"]=card["proposal"]
         else:
             card["section"]="review"
+    data["calendar"] = days(key, data["changes"], data["config"]["timezone"])
     return data
 
 
@@ -52,7 +54,7 @@ def title(data):
     label,period=data["period"].split("-",1)
     n=len(data["changes"])
     supported=sum(not c.get("qualification") for c in data["cards"])
-    return f"{period} · {label.title()} · {n} merged PR{'s' if n!=1 else ''} · {supported} capabilities"
+    return f"{label.title()} report · {span(data['period'])} · {n} merged PR{'s' if n!=1 else ''} · {supported} capabilities"
 
 
 def markdown(data):
@@ -63,9 +65,11 @@ def markdown(data):
     pending=sum(c["section"]=="review" for c in cards)
     unresolved=len(data["pending"])
     gaps=sum(len(p["gaps"]) for p in changes.values())
-    lines=["## Objective",md(cfg["objective"]),"","## What changed"]
-    if cards:
-        for c in sorted(cards,key=lambda c:(bool(c.get("qualification")),-len(c["prs"])))[:3]:
+    active = [f"{d['date']} · {d['count']} merged" for d in days(data["period"],changes.values(),cfg["timezone"]) if d["count"]]
+    lines=[f"## {span(data['period'])}", "Activity by local date ("+md(cfg["timezone"])+")", "",
+           *["- "+s for s in active], "", "## Objective",md(cfg["objective"]),"","## What changed"]
+    if highlights(data):
+        for c in highlights(data):
             lines.append("- **"+md(c["title"])+"** "+md(c["outcome"]))
     else:
         lines.append("No supported model explanation is available yet. Review the source changes below.")
