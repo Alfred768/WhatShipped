@@ -130,7 +130,10 @@ def test_setup_is_one_time_and_uses_separate_callback(app):
         spec = c.post("/api/auth/register", headers=HEADERS).json()
         manifest = spec["manifest"]
         assert not manifest["public"] and not manifest["default_permissions"]
-        assert manifest["hook_attributes"]["active"] is False
+        assert manifest["url"] == "https://github.com/Alfred768/WhatShipped"
+        assert "hook_attributes" not in manifest
+        assert manifest["default_events"] == []
+        assert manifest["callback_urls"][0] == URL + "/auth/callback"
         assert manifest["redirect_url"] == URL + "/auth/setup"
         state = parse_qs(urlsplit(spec["url"]).query)["state"][0]
         assert (

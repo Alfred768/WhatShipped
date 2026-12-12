@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ArrowUpRight, Github, LockKeyhole, LogOut } from "lucide-react";
 import { Logo } from "./Logo";
 import { api, bindAccount } from "./data";
+import { registrationPayload, type Registration } from "./githubRegistration";
 
 type Session = { id: number | null; login: string | null; configured: boolean };
 const messages: Record<string, string> = {
@@ -17,17 +18,15 @@ async function begin(configured: boolean) {
     window.location.assign(url);
     return;
   }
-  const data = await api<{ url: string; manifest: object }>(
-    "auth/register",
-    {},
-  );
+  const data = await api<Registration>("auth/register", {});
+  const registration = registrationPayload(data, window.location.origin);
   const form = document.createElement("form");
   form.method = "post";
-  form.action = data.url;
+  form.action = registration.action;
   const field = document.createElement("input");
   field.name = "manifest";
   field.type = "hidden";
-  field.value = JSON.stringify(data.manifest);
+  field.value = registration.value;
   form.append(field);
   document.body.append(form);
   form.submit();
@@ -109,9 +108,23 @@ export function SignIn({ children }: { children: (id: number) => ReactNode }) {
               : "Welcome back"}
         </h1>
         <p>
-          {setup
-            ? "Register a GitHub App once for this computer. GitHub will return you here to sign in."
-            : "Sign in to see your contributions alongside the full project report."}
+          {setup ? (
+            <>
+              <a
+                href="https://github.com/login"
+                target="_blank"
+                rel="noreferrer"
+                className="underline"
+              >
+                Sign in to GitHub
+              </a>{" "}
+              in this browser first. Then return here to register a private
+              GitHub App once for this computer. GitHub may ask you to verify
+              your account.
+            </>
+          ) : (
+            "Sign in to see your contributions alongside the full project report."
+          )}
         </p>
         {error && (
           <div role="alert" className="warn">

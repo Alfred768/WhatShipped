@@ -228,6 +228,8 @@ class GitHubLogin:
                     "GitHub configuration already exists. Check both client settings.",
                 )
             state, _ = self.begin("setup", response)
+            # This app polls GitHub. A hook_attributes object requires a URL
+            # even with active=false, so leave the optional webhook out.
             manifest = dict(
                 name="WhatShipped Local " + secrets.token_hex(4),
                 url=GITHUB + "/Alfred768/WhatShipped",
@@ -241,7 +243,6 @@ class GitHubLogin:
                 public=False,
                 default_permissions={},
                 default_events=[],
-                hook_attributes={"active": False},
             )
             return dict(
                 url=GITHUB + "/settings/apps/new?" + urlencode({"state": state}),

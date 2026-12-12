@@ -36,9 +36,11 @@ Put `DEEPSEEK_API_KEY` and optionally `MODEL_ID` in a local `.env` at the projec
 ```
 
 1. Open the address printed at startup. The default is [port 8787](http://127.0.0.1:8787/reports). If an earlier process already occupies it, the launcher tries [port 8788](http://127.0.0.1:8788/reports). Keep the terminal open. The first run installs dependencies and builds the UI.
-2. On a new installation, choose **Set up GitHub sign-in**. Review and create the local GitHub App on GitHub. This one-time [manifest registration](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) requests no additional permissions or webhooks. The server keeps the client ID and secret in a local owner-only file under the ignored runtime directory.
+2. On a new installation, sign in to GitHub in the same browser first. Return to WhatShipped and choose **Set up GitHub sign-in**. If GitHub shows **Confirm access**, verify your account on GitHub. Review and create the private GitHub App. This one-time [manifest registration](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) requests no additional permissions or webhooks. The server keeps the client ID and secret in a local owner-only file under the ignored runtime directory.
 3. Choose **Sign in with GitHub** or continue directly from registration. Confirm the account on GitHub. The browser returns to the dashboard after authorization. Open **Integration → Add Integration** to select one of your 100 most recently pushed public repositories or enter another public URL.
 4. Switch between **All contributors** and **My work**. To switch accounts, use **Sign out** in the account menu and sign in again. Each account gets separate SQLite storage for connected repositories, report history, model cache and review decisions. A fresh account starts with the public WhatShipped example.
+
+Each setup or sign-in request lasts ten minutes. If GitHub shows an invalid manifest or a blank app form before creation, return to the local dashboard and start setup again. Reloading GitHub's registration URL loses the form data. If you already created the app, check its settings before creating another.
 
 An existing GitHub app can supply `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in the local `.env` instead of the registration flow. Register the exact callback URL for the chosen port, e.g. `http://127.0.0.1:8787/auth/callback`. Do not commit credentials. Use the same browser and host for the whole flow.
 
