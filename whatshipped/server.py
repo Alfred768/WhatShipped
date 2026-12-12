@@ -1,166 +1,275 @@
-"""Extend the real Progress app in process. One worker and a local-only listener."""
+"""Local-only HTTP API and single-writer sync worker."""
+
 import asyncio
-import json
+import logging
 import os
-from contextlib import asynccontextmanager, closing, suppress
+import threading
+import time
+from contextlib import asynccontextmanager, closing
 from typing import Literal
 
-from fastapi import Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from . import store
-from .brief import view
-from .pipeline import Worker, publish
-from .trace import trace_pr
+from . import delivery, store
+from .model import DeepSeek
+from .reports import markdown, project
+from .repository import identify, repo_name
+from .source import clean, utc
 
-API = "/api/v1/whatshipped"
-DIST = store.ROOT / ".runtime/progress/web/dist"
+WEB = store.ROOT / "web" / "dist"
+INTERVAL = 15 * 60
 
 
-class Review(BaseModel):
-    progress_id: int
-    key: str
+class Vote(BaseModel):
+    key: str = Field(pattern="^[0-9a-f]{64}$")
+    version: int
     action: Literal["confirm", "reject", "undo"]
+    reason: str = Field(default="", max_length=250)
 
 
-def period_for(db, identifier):
-    row = db.execute("SELECT period FROM reports WHERE progress_id=?", (identifier,)).fetchone()
-    if not row:
-        raise HTTPException(404, "No matching WhatShipped report")
-    return row[0]
+class Match(BaseModel):
+    pr: int = Field(gt=0)
+    target: str = Field(pattern=r"^(?:#[1-9][0-9]{0,9}|[A-Za-z0-9_-]{1,32})$")
+    version: int
 
 
-def extend(app, get_current_user, *, poll=True, dist=DIST):
-    original = app.router.lifespan_context
-    worker = Worker()
+class Worker:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.guard = threading.Lock()
+        self.phase = "Idle"
+        self.error = None
+        self.next = time.monotonic() + INTERVAL
+
+    def step(self, phase):
+        self.phase = phase
+
+    def start(self, full=False):
+        if not self.guard.acquire(blocking=False):
+            return False
+        self.phase = "Connecting to GitHub"
+        self.error = None
+        threading.Thread(target=self.job, args=(full,), daemon=True).start()
+        return True
+
+    def job(self, full):
+        try:
+            with closing(store.database()) as db:
+                delivery.sync(db, self.cfg, self.step, full)
+        except Exception as exc:
+            self.error = (
+                str(exc)[:160]
+                if type(exc) == RuntimeError
+                and str(exc).startswith(("Git ", "GitHub ", "Branch moved"))
+                else "Sync stopped · " + type(exc).__name__
+            )
+            logging.warning("%s", self.error)
+            with closing(store.database()) as db, db:
+                db.execute(
+                    "INSERT INTO attempts(repo,at,result) VALUES(?,?,?)",
+                    (self.cfg["project"], utc(), self.error),
+                )
+        finally:
+            self.next = time.monotonic() + INTERVAL
+            self.phase = "Idle"
+            self.guard.release()
+
+
+class Connection(BaseModel):
+    name: str = Field(min_length=3, max_length=160)
+
+
+def create(start_sync=True):
+    cfg = store.settings()
+    default = cfg["project"]
+    workers = {}
+    lock = threading.Lock()
+
+    def worker(name):
+        with lock:
+            if name not in workers:
+                with closing(store.database()) as db:
+                    if name not in store.repositories(db):
+                        raise HTTPException(404, "Select a connected repository")
+                workers[name] = Worker(dict(cfg, project=name))
+            return workers[name]
 
     @asynccontextmanager
-    async def lifespan(api):
-        async with original(api):
-            task = asyncio.create_task(worker.run()) if poll else None
-            try:
-                yield
-            finally:
-                if task:
-                    task.cancel()
-                    with suppress(asyncio.CancelledError):
-                        await task
-    app.router.lifespan_context = lifespan
-    auth = [Depends(get_current_user)]
+    async def lifespan(app):
+        async def poll():
+            while True:
+                await asyncio.sleep(10)
+                for w in list(workers.values()):
+                    if time.monotonic() >= w.next:
+                        w.start()
 
-    @app.get(API+"/status", dependencies=auth)
-    async def status():
-        with closing(store.database()) as db:
-            last = db.execute("SELECT result FROM runs ORDER BY id DESC LIMIT 1").fetchone()
-            previous = db.execute("SELECT result FROM runs WHERE result LIKE '%\"published\"%' ORDER BY id DESC LIMIT 1").fetchone()
-            reports = dict(db.execute("SELECT period, progress_id FROM reports WHERE progress_id IS NOT NULL"))
-            return dict(phase=worker.phase, queued=worker.wake.is_set(), config=store.settings(),
-                        configured=bool(worker.api_key), reports=reports,
-                        last=json.loads(last[0]) if last else None,
-                        last_success=json.loads(previous[0])["finished"] if previous else None)
-
-    def local_form(request):
-        if (request.headers.get("host") != "127.0.0.1:8787"
-                or request.headers.get("origin") != "http://127.0.0.1:8787"
-                or request.headers.get("content-type") != "application/json"
-                or not request.client or request.client.host != "127.0.0.1"):
-            raise HTTPException(403,"Local setup only")
-
-    @app.post(API+"/model")
-    async def set_model(request: Request, user=Depends(get_current_user)):
-        local_form(request)
-        if user.username != "manager" and not user.is_superuser:
-            raise HTTPException(403, "Manager access required")
-        fields = await request.json()
-        key = fields.get("key") if isinstance(fields,dict) else None
-        if not isinstance(key,str) or (key and not (key.startswith("sk-") and
-                key.isascii() and key.isprintable() and " " not in key and 15 < len(key) < 200)):
-            raise HTTPException(400,"Check the key format.")
-        worker.api_key = key
-        worker.trigger()
-        return {"configured":bool(key)}
-
-    @app.get("/connect", include_in_schema=False)
-    async def setup():
-        return FileResponse(store.ROOT/"widget"/"connect.html",
-                            headers={"Cache-Control":"no-store","X-Frame-Options":"DENY"})
-
-    @app.post(API+"/setup")
-    async def setup_manager(request: Request):
-        local_form(request)
-        from progress.db.models import User
-        from progress.utils.security import hash_password
-        fields = await request.json()
-        password = fields.get("password") if isinstance(fields,dict) else None
-        if not isinstance(password,str) or not 10 <= len(password) <= 96:
-            raise HTTPException(400,"Use a password between 10 and 96 characters.")
-        async with worker.lock:
-            if await User.filter(username="manager").first() is not None:
-                return {"created":False}
-            await User.create(username="manager", email="", hashed_password=hash_password(password),
-                              is_active=True, is_superuser=False)
-            return {"created":True}
-
-    @app.post(API+"/sync", dependencies=auth, status_code=202)
-    async def sync(refresh: bool=False):
-        worker.trigger(refresh)
-        return {"queued":True}
-
-    @app.get(API+"/reports/{identifier}", dependencies=auth)
-    async def detail(identifier: int):
-        with closing(store.database()) as db:
-            return view(db, period_for(db, identifier))
-
-    @app.get(API+"/reports/{identifier}/trace/{number}", dependencies=auth)
-    async def trace(identifier: int, number: int):
-        with closing(store.database()) as db, db:
-            db.execute("BEGIN")
-            try:
-                return trace_pr(db, period_for(db, identifier), number)
-            except LookupError as exc:
-                raise HTTPException(404, "PR outside report period") from exc
-
-    @app.post(API+"/review")
-    async def review(vote: Review, user=Depends(get_current_user)):
-        async with worker.lock:
+        if start_sync:
             with closing(store.database()) as db:
-                period = period_for(db, vote.progress_id)
-                try:
-                    store.record_vote(db, period, vote.key, vote.action, user.username)
-                except LookupError as exc:
-                    raise HTTPException(409, "Evidence changed. Reload the report.") from exc
-                await publish(db)
-                return view(db, period)
+                names = store.repositories(db)
+            for name in names:
+                worker(name).start()
+        task = asyncio.create_task(poll()) if start_sync else None
+        try:
+            yield
+        finally:
+            if task:
+                task.cancel()
 
-    # Serve only the built Progress application and two extension assets.
-    # No catch-all route can mask a missing API or expose either database.
-    app.mount("/assets", StaticFiles(directory=dist/"assets"), name="assets")
-    app.mount("/ws-assets", StaticFiles(directory=store.ROOT/"widget"), name="ws-assets")
-    html = (dist/"index.html").read_text().replace("</body>", (
-        '<link rel="stylesheet" href="/ws-assets/widget.css">'
-        '<script type="module" src="/ws-assets/widget.js"></script></body>'))
+    app = FastAPI(title="WhatShipped", lifespan=lifespan, docs_url=None, redoc_url=None)
 
-    @app.get("/favicon.svg", include_in_schema=False)
-    async def icon():
-        return FileResponse(dist/"favicon.svg")
+    @app.middleware("http")
+    async def local(request: Request, call_next):
+        host = request.headers.get("host", "")
+        allowed = {"127.0.0.1:8787", "localhost:8787"}
+        if host not in allowed or (
+            request.method != "GET"
+            and (
+                request.headers.get("origin") != "http://" + host
+                or request.headers.get("x-whatshipped") != "1"
+            )
+        ):
+            return JSONResponse({"detail": "Local dashboard only"}, 403)
+        resp = await call_next(request)
+        resp.headers.update(
+            {
+                "Cache-Control": "no-store",
+                "X-Frame-Options": "DENY",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'",
+            }
+        )
+        return resp
 
-    async def dashboard():
-        return HTMLResponse(html, headers={"Cache-Control":"no-store"})
+    @app.get("/api/repositories")
+    def repository_list():
+        with closing(store.database()) as db:
+            rows = []
+            for name in store.repositories(db):
+                w = worker(name)
+                r = store.snapshot(db, name)
+                rows.append(
+                    dict(
+                        repo=name,
+                        busy=w.guard.locked(),
+                        error=w.error,
+                        finished=r["finished"] if r else None,
+                        prs=len(r["prs"]) if r else 0,
+                        commits=len(r["mainline"]) if r else 0,
+                    )
+                )
+            return rows
 
-    for route in ("/", "/login", "/reports", "/reports/{identifier}", "/settings",
-                  "/settings/{rest:path}", "/config", "/integrations"):
-        app.add_api_route(route, dashboard, methods=["GET"], include_in_schema=False)
+    @app.post("/api/repositories")
+    def connect(spec: Connection):
+        try:
+            name = identify(repo_name(spec.name))["full_name"]
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        except RuntimeError:
+            raise HTTPException(
+                422, "Cannot access a public GitHub repository with that name."
+            ) from None
+        with closing(store.database()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            names = store.repositories(db)
+            if name not in names:
+                store.put(db, "repos", names + [name])
+        worker(name).start()
+        return dict(repo=name)
+
+    @app.get("/api/status")
+    def status(repo: str = default):
+        w = worker(repo)
+        with closing(store.database()) as db:
+            history = store.history(db, repo)
+            names = store.repositories(db)
+        return dict(
+            repo=repo,
+            repos=names,
+            phase=w.phase,
+            error=w.error,
+            busy=w.guard.locked(),
+            history=history,
+            configured=bool(DeepSeek().key),
+            interval=INTERVAL,
+            version=history[0]["id"] if history else 0,
+        )
+
+    @app.get("/api/report")
+    def report(
+        repo: str = default,
+        period: str | None = None,
+        scope: Literal["all", "mine"] = "all",
+        version: int | None = None,
+    ):
+        worker(repo)
+        with closing(store.database()) as db:
+            r = store.snapshot(db, repo, version)
+        if not r:
+            raise HTTPException(404, "Snapshot unavailable")
+        try:
+            return project(r, period, scope)
+        except (ValueError, OverflowError):
+            raise HTTPException(422, "This scope or date is unavailable.") from None
+
+    @app.get("/api/export", response_class=PlainTextResponse)
+    def export(
+        repo: str = default,
+        period: str | None = None,
+        scope: Literal["all", "mine"] = "all",
+        version: int | None = None,
+    ):
+        return markdown(report(repo, period, scope, version))
+
+    @app.post("/api/sync", status_code=202)
+    def sync(repo: str = default, full: bool = False):
+        return {"started": worker(repo).start(full)}
+
+    @app.post("/api/match")
+    def match(choice: Match, repo: str = default):
+        worker(repo)
+        try:
+            with closing(store.database()) as db:
+                return {
+                    "version": store.match(
+                        db, repo, choice.version, choice.pr, choice.target
+                    )
+                }
+        except LookupError:
+            raise HTTPException(
+                409, "Open the latest PR and select an available target."
+            ) from None
+
+    @app.post("/api/review")
+    def review(vote: Vote, repo: str = default):
+        worker(repo)
+        try:
+            with closing(store.database()) as db:
+                v = store.review(
+                    db, repo, vote.version, vote.key, vote.action, clean(vote.reason)
+                )
+        except LookupError:
+            raise HTTPException(
+                409, "Report changed. Open the latest evidence and retry."
+            ) from None
+        return {"version": v}
+
+    if (WEB / "assets").exists():
+        app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
+
+    @app.get("/")
+    @app.get("/reports")
+    def dashboard():
+        return FileResponse(WEB / "index.html")
+
     return app
-
-
-def create(poll=True):
-    from progress.api import create_app
-    from progress.api.auth import get_current_user
-    return extend(create_app(os.environ["PROGRESS_CONFIG"]), get_current_user, poll=poll)
 
 
 if __name__ == "__main__":
     import uvicorn
+
+    os.umask(0o077)
     uvicorn.run(create(), host="127.0.0.1", port=8787, access_log=False)

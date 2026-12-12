@@ -1,1 +1,1 @@
-"""Delivery reports backed by GitHub events and the Progress dashboard."""
+"""WhatShipped — engineering delivery reports from Git and GitHub."""

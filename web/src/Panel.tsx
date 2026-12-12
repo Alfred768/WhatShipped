@@ -1,0 +1,579 @@
+import { useEffect, useState, type ReactNode } from "react";
+import {
+  ArrowUpRight,
+  Check,
+  Copy,
+  Download,
+  Plus,
+  GitBranch,
+  ChevronRight,
+} from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+} from "./components/ui/dialog";
+import { Button } from "./components/ui/button";
+import {
+  api,
+  params,
+  clock,
+  labels,
+  changes,
+  refLabel,
+  duration,
+  type Integration,
+  type View,
+  type Status,
+  type Report,
+} from "./data";
+import { LinkDecision, PullRow, targetName, type Vote } from "./Plan";
+
+type Props = {
+  view: View;
+  open: (v?: View) => void;
+  r: Report;
+  status: Status;
+  vote?: Vote;
+  tell: (text: string) => void;
+  restore: (v?: number) => void;
+  match: (n: number, target: string) => void;
+  selectRepo: (name: string) => void;
+};
+function Link({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a href={href} className="link" rel="noreferrer" target="_blank">
+      {children}
+      <ArrowUpRight size={14} />
+    </a>
+  );
+}
+function Repositories({ r, status, selectRepo }: Props) {
+  const [repos, setRepos] = useState<Integration[]>([]),
+    [search, query] = useState("");
+  useEffect(() => {
+    let stop = false;
+    api<Integration[]>("repositories")
+      .then((data) => {
+        if (!stop) setRepos(data);
+      })
+      .catch((e) => {
+        if (!stop) fail(String(e));
+      });
+    return () => {
+      stop = true;
+    };
+  }, [status]);
+  const [name, set] = useState(""),
+    [busy, wait] = useState(false),
+    [error, fail] = useState("");
+  return (
+    <>
+      <h3>Repository integrations</h3>
+      <input
+        type="search"
+        aria-label="Search repositories"
+        placeholder="Search repositories…"
+        value={search}
+        onChange={(e) => query(e.target.value)}
+      />
+      {repos
+        .filter((item) =>
+          item.repo.toLowerCase().includes(search.trim().toLowerCase()),
+        )
+        .map((item) => (
+          <button
+            className="listRow"
+            key={item.repo}
+            onClick={() => selectRepo(item.repo)}
+          >
+            <span>
+              {item.repo}
+              <small>
+                GitHub ·{" "}
+                {item.busy
+                  ? "Syncing"
+                  : item.error
+                    ? "Sync failed"
+                    : item.finished
+                      ? "Synced " + clock(item.finished, r.zone)
+                      : "Waiting for import"}
+              </small>
+              <small>
+                {item.prs} PRs · {item.commits} first-parent commits
+              </small>
+            </span>
+            {item.repo === r.repo ? (
+              <Check size={16} />
+            ) : (
+              <ChevronRight size={16} />
+            )}
+          </button>
+        ))}
+      {!!repos.length &&
+        !repos.some((item) =>
+          item.repo.toLowerCase().includes(search.trim().toLowerCase()),
+        ) && <p>No matching repositories.</p>}
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          wait(true);
+          fail("");
+          try {
+            selectRepo(
+              (await api<{ repo: string }>("repositories", { name })).repo,
+            );
+          } catch (err) {
+            fail(String(err));
+          } finally {
+            wait(false);
+          }
+        }}
+      >
+        <h4>Add a public GitHub repository</h4>
+        <label>
+          Repository URL or owner/name
+          <input
+            aria-label="Repository URL or owner/name"
+            value={name}
+            required
+            maxLength={160}
+            placeholder="owner/repository"
+            onChange={(e) => set(e.target.value)}
+          />
+        </label>
+        <p>
+          Import the current week and four previous weeks. Selected public PR,
+          issue and commit metadata goes to DeepSeek for summaries. No source
+          files or write access required.
+        </p>
+        {error && <p role="alert">{error}</p>}
+        <Button className="action" disabled={!name.trim() || busy}>
+          <Plus size={15} />
+          {busy ? "Checking GitHub…" : "Add repository"}
+        </Button>
+      </form>
+    </>
+  );
+}
+function Share({ r, tell }: Props) {
+  const [md, set] = useState("");
+  const url = "/api/export?" + params(r);
+  useEffect(() => {
+    fetch(url)
+      .then((res) => (res.ok ? res.text() : Promise.reject()))
+      .then(set)
+      .catch(() => tell("Could not export the report."));
+  }, [url]);
+  return (
+    <>
+      <div className="buttons">
+        <Button
+          className="action"
+          disabled={!md}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(md);
+              tell("Report copied");
+            } catch {
+              tell("Use the download button to save Markdown.");
+            }
+          }}
+        >
+          <Copy />
+          Copy report
+        </Button>
+        <a
+          className="outlineBtn"
+          href={url}
+          download={r.repo.split("/")[1] + "-" + r.period + ".md"}
+        >
+          <Download size={16} />
+          Download .md
+        </a>
+      </div>
+      <textarea aria-label="Markdown preview" readOnly value={md} />
+    </>
+  );
+}
+export function Panel(props: Props) {
+  const { r, status, open, view, vote, restore } = props;
+  const pull = (id: string) => r.prs.find((p) => p.id === id);
+  function sources(ids: string[]) {
+    return ids.map((id) => {
+      const p = pull(id);
+      if (p) return <PullRow key={id} p={p} open={open} />;
+      const c = changes(r).find((e) => e.id === id);
+      return c ? (
+        <div className="stackRow" key={id}>
+          <Link href={c.url}>{c.title}</Link>
+          <small>
+            {refLabel(id)} · {c.author} · {clock(c.at, r.zone)}
+          </small>
+        </div>
+      ) : null;
+    });
+  }
+  const titles = {
+    imports: "Imported records",
+    repos: "Repositories",
+    sync: "Data & model activity",
+    history: "Report history",
+    share: "Share report",
+    guide: "Reading your report",
+    pr: "Pull request",
+    task: "Planned work",
+    goal: "Milestone",
+    events: "Activity",
+    sources: "Sources",
+  };
+  const title =
+    view.kind === "events"
+      ? view.name
+      : view.kind === "sources"
+        ? view.title
+        : titles[view.kind];
+  const p = view.kind === "pr" ? pull(view.id) : null;
+  const t =
+    view.kind === "task" ? r.issues.find((i) => i.number === view.n) : null;
+  const m =
+    view.kind === "goal" ? r.milestones.find((i) => i.id === view.id) : null;
+  const github = "https://github.com/" + r.repo;
+  return (
+    <Dialog
+      open
+      onOpenChange={(v) => {
+        if (!v) open();
+      }}
+    >
+      <DialogContent className="drawer">
+        <DialogTitle className="drawerTitle">{title}</DialogTitle>
+        <DialogDescription className="drawerDesc">
+          {r.repo} · {r.span}
+        </DialogDescription>
+        <div className="drawerBody">
+          {view.kind === "repos" && <Repositories {...props} />}
+          {view.kind === "share" && <Share {...props} />}
+          {view.kind === "sources" &&
+            (view.ids.length ? (
+              sources(view.ids)
+            ) : (
+              <p>No changes in this period.</p>
+            ))}
+          {view.kind === "imports" && (
+            <>
+              <h3>
+                {r.stats.created} PRs opened + {r.stats.commits} first-parent
+                commits
+              </h3>
+              <p>
+                These {r.stats.imported} records count PRs and Git commits
+                separately. The activity chart also tracks reviews, branch work
+                and status changes.
+              </p>
+              <div className="info">
+                <b>{r.stats.changes} mainline changes</b>
+                <p>
+                  {r.stats.merged} PRs merged into {r.branch} + {r.stats.direct}{" "}
+                  direct commits. Each merged PR counts once, even when its
+                  commits also appear below.
+                </p>
+              </div>
+              <h4>Pull requests opened</h4>
+              {sources(
+                r.events.filter((e) => e.kind === "opened").map((e) => e.id),
+              )}
+              <h4>Commits on {r.branch}</h4>
+              {r.importedCommits.map((c) => (
+                <div className="stackRow" key={c.sha}>
+                  <small>
+                    {c.direct ? "Direct" : "PR-associated"} ·{" "}
+                    {clock(c.at, r.zone)} · {c.author}
+                  </small>
+                  <Link href={c.url}>
+                    {c.sha.slice(0, 8)} · {c.title}
+                  </Link>
+                </div>
+              ))}
+              <button
+                className="footLink"
+                onClick={() => open({ kind: "events", name: "Activity log" })}
+              >
+                Full activity log <ChevronRight size={14} />
+              </button>
+            </>
+          )}
+          {view.kind === "events" && (
+            <>
+              {view.name === "Open PRs"
+                ? sources(r.openIds)
+                : r.events.map((e, i) => (
+                    <div className="stackRow" key={i}>
+                      <small>
+                        {labels[e.kind]} · {clock(e.at, r.zone)} · {e.author}
+                      </small>
+                      <Link href={e.url}>{e.title}</Link>
+                    </div>
+                  ))}
+              {!(view.name === "Open PRs" ? r.openIds : r.events).length && (
+                <p>No records in this period.</p>
+              )}
+            </>
+          )}
+          {p && (
+            <>
+              <Link href={p.url}>
+                PR #{p.number} · {p.author}
+              </Link>
+              <h3>{p.title}</h3>
+              <p>
+                {p.branch} → {p.base}
+              </p>
+              <div className="info">
+                <b>
+                  {p.state === "merged"
+                    ? "Merged to " + p.base
+                    : p.state.toUpperCase()}
+                </b>
+                <p>
+                  Opened {clock(p.created, r.zone)}
+                  {p.merged
+                    ? " · Merged " +
+                      clock(p.merged, r.zone) +
+                      " · " +
+                      duration(
+                        (Date.parse(p.merged) - Date.parse(p.created)) / 1000,
+                      )
+                    : ""}
+                </p>
+                <Link href={p.url + "/files"}>View changed files</Link>
+                {p.result && (
+                  <Link href={github + "/commit/" + p.result}>
+                    Merge revision · {p.result.slice(0, 8)}
+                  </Link>
+                )}
+              </div>
+              {p.tags?.work && (
+                <p>
+                  Work item {p.tags.work} · {p.tags.capability}
+                </p>
+              )}
+              <h4>Issue & milestone links</h4>
+              {!p.links.length && <p>No task or milestone matched.</p>}
+              {p.links.map((l) => (
+                <div className="stackRow" key={l.key}>
+                  <strong>
+                    {l.target} · {targetName(r, l.target)}
+                  </strong>
+                  <p>{l.reason}</p>
+                  <Link
+                    href={
+                      l.target.startsWith("#")
+                        ? github + "/issues/" + l.target.slice(1)
+                        : r.milestones.find((m) => m.id === l.target)?.source ||
+                          github
+                    }
+                  >
+                    Open source
+                  </Link>
+                  <LinkDecision l={l} vote={vote} />
+                </div>
+              ))}
+              {vote &&
+                [
+                  ...r.milestones.map((m) => m.id),
+                  ...r.issues.map((i) => "#" + i.number),
+                ].some((id) => !p.links.some((l) => l.target === id)) && (
+                  <form
+                    className="matchForm"
+                    key={r.version}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const target = String(
+                        new FormData(e.currentTarget).get("target") || "",
+                      );
+                      if (target) props.match(p.number, target);
+                    }}
+                  >
+                    <select
+                      aria-label="Link PR to an issue or milestone"
+                      name="target"
+                      required
+                      defaultValue=""
+                    >
+                      <option value="" disabled>
+                        Choose an issue or milestone
+                      </option>
+                      {[
+                        ...r.milestones.map((m) => [m.id, m.name]),
+                        ...r.issues.map((i) => ["#" + i.number, i.title]),
+                      ]
+                        .filter(([id]) => !p.links.some((l) => l.target === id))
+                        .map(([id, name]) => (
+                          <option key={id} value={id}>
+                            {id} · {name}
+                          </option>
+                        ))}
+                    </select>
+                    <Button className="action">Link PR</Button>
+                  </form>
+                )}
+              <h4>Commits ({p.commits.length})</h4>
+              {p.commits.map((c) => (
+                <div className="stackRow" key={c.sha}>
+                  <Link href={c.url}>{c.title}</Link>
+                  <small>
+                    {c.author} · {clock(c.at, r.zone)} · {c.sha.slice(0, 9)}
+                  </small>
+                </div>
+              ))}
+              {p.reviews.map((v) => (
+                <Link key={v.id} href={v.url}>
+                  {v.author} · {v.state}
+                </Link>
+              ))}
+            </>
+          )}
+          {t && (
+            <>
+              <Link href={t.url}>
+                Issue #{t.number} · {t.state}
+              </Link>
+              <h3>{t.title}</h3>
+              <p>{t.body}</p>
+              <h4>{t.status}</h4>
+              {sources(t.prs)}
+              {t.prs.length === 0 && <p>No accepted PR link in this report.</p>}
+            </>
+          )}
+          {m && (
+            <>
+              <Link href={m.source}>{m.id} · View goal</Link>
+              <h3>{m.name}</h3>
+              <p>{m.criterion}</p>
+              <h4>
+                {m.merged.length} merged · {m.pending.length} open
+              </h4>
+              {r.groups
+                .filter((g) => g.ids.some((k) => m.merged.includes(k)))
+                .map((g) => (
+                  <p key={g.ids.join()}>
+                    <b>{g.ids.map(refLabel).join(", ")}</b> ·{" "}
+                    {g.detail || g.title}
+                  </p>
+                ))}
+              {sources([...m.merged, ...m.pending])}
+              <p>
+                A merge records progress. Verification and rollout need separate
+                evidence.
+              </p>
+            </>
+          )}
+          {view.kind === "history" && (
+            <>
+              {status.history.map((h, i) => (
+                <button
+                  key={h.id}
+                  className="listRow"
+                  onClick={() => restore(i ? h.id : undefined)}
+                >
+                  <span>
+                    #{h.id} · {h.kind}
+                    {!i ? " · Latest" : ""}
+                    <small>{clock(h.at, r.zone)} ET</small>
+                  </span>
+                  {h.id === r.version ? (
+                    <Check size={15} />
+                  ) : (
+                    <ChevronRight size={15} />
+                  )}
+                </button>
+              ))}
+            </>
+          )}
+          {view.kind === "sync" && (
+            <>
+              <Link href={github}>{r.repo}</Link>
+              <h3>GitHub snapshot #{r.version}</h3>
+              <p>
+                {clock(r.sync.finished, r.zone)} ET · {r.branch} @{" "}
+                {r.head.slice(0, 8) || "empty"}
+              </p>
+              <p>
+                {Object.keys(r.sync.branches).length} branches ·{" "}
+                {r.sync.totalPrs} imported PRs · {r.sync.commits} first-parent
+                commits
+              </p>
+              <p>
+                Refresh every 15 minutes while running. Import begins {r.first}.{" "}
+                {r.sync.updated.length
+                  ? "Updated PRs " +
+                    r.sync.updated.map((n) => "#" + n).join(", ")
+                  : "No updated PRs on this sync."}
+              </p>
+              <details>
+                <summary>Branches</summary>
+                {Object.entries(r.sync.branches).map(([name, sha]) => (
+                  <Link key={name} href={github + "/tree/" + sha}>
+                    <GitBranch size={14} />
+                    {name} · {sha.slice(0, 7)}
+                  </Link>
+                ))}
+              </details>
+              <h4>DeepSeek · last sync</h4>
+              <p>
+                {r.sync.calls} requests · {r.sync.tokens.toLocaleString()}{" "}
+                tokens · {r.sync.hits} cache hits
+              </p>
+              <h4>Selected report</h4>
+              {!r.receipts.length && (
+                <p>No model receipt for this selection.</p>
+              )}
+              {r.receipts.map((x, i) => (
+                <div className="receipt" key={i}>
+                  <strong>
+                    {x.mode} · {x.receipt?.model}
+                  </strong>
+                  <p>
+                    HTTP {x.receipt?.status} · {x.receipt?.tokens} tokens
+                  </p>
+                  <code>{x.receipt?.id}</code>
+                </div>
+              ))}
+            </>
+          )}
+          {view.kind === "guide" && (
+            <>
+              <h3>Read the week, then pick a day</h3>
+              <p>
+                Choose a repository and date. Select a day in the chart to see
+                only its activity in New York time. My work uses the GitHub
+                login {r.viewer || "(not signed in)"} for PR authorship, direct
+                commits and review participation.
+              </p>
+              <h4>How counts work</h4>
+              <p>
+                Changes count default-branch merges and direct commits once
+                each. Open PRs include drafts at the period cutoff. Merge time
+                runs from opening a PR to merging it. Other events include PR
+                openings, reviews and commits on open branches.
+              </p>
+              <h4>Check the plan</h4>
+              <p>
+                Open Planned vs shipped to trace a task to a PR. A proposed link
+                is excluded until confirmed. Unlinking leaves the underlying
+                work visible. Corrections stay local and can be undone.
+              </p>
+              <p>
+                GitHub titles, references and commit notes provide the evidence
+                for AI summaries. Inspect changed files before relying on
+                implementation details. Merged work may still await deployment.
+              </p>
+            </>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

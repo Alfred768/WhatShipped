@@ -1,7 +1,5 @@
-name: Progress integration
-on:
-  push:
-    branches: [rewrite/progress-dashboard, main]
+name: WhatShipped
+on: [push]
 permissions:
   contents: read
 jobs:
@@ -16,9 +14,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: bash scripts/setup
-      - run: node --check widget/widget.js
-      - run: node --check widget/connect.js
-      - run: node --test tests/calendar.mjs
-      - run: .runtime/progress/.venv/bin/python -m unittest discover -s tests -v
-      - run: .runtime/progress/.venv/bin/python -m tests.progress_integration
+      - run: uv sync --frozen --python 3.13
+      - run: uv run --frozen python -m pytest -q
+      - run: npm ci --prefix web --no-fund --no-audit
+      - run: npm test --prefix web
+      - run: npm run build --prefix web
