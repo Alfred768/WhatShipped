@@ -1,0 +1,20 @@
+{
+  "name": "whatshipped",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "test": "python3 -m pytest -q && node --experimental-strip-types --test tests/*.mjs"
+  },
+  "dependencies": {
+    "@phosphor-icons/react": "2.1.10",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "esbuild": "0.27.4",
+    "typescript": "5.9.3"
+  }
+}
