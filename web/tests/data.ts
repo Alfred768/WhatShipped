@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   clock,
   duration,
+  dailyPeriod,
   plus,
   fmt,
   changes,
@@ -50,4 +51,25 @@ test("draft activity does not appear in mainline changes", () => {
   );
   assert.equal(refLabel("p34"), "#34");
   assert.equal(refLabel("c123456789"), "1234567");
+});
+
+test("Daily opens the latest active day in the displayed week, including open work", () => {
+  const series = Array.from({ length: 7 }, (_, i) => ({
+    day: plus("2026-12-07", i),
+    future: i > 5,
+    merged: 0,
+    direct: 0,
+    other: 0,
+  }));
+  assert.equal(dailyPeriod({ series }), "daily-2026-12-12");
+  series[4].merged = 6;
+  assert.equal(dailyPeriod({ series }), "daily-2026-12-11");
+  series[5].other = 2;
+  assert.equal(dailyPeriod({ series }), "daily-2026-12-12");
+  series.forEach((d) => {
+    d.future = false;
+    d.other = 0;
+    d.merged = 0;
+  });
+  assert.equal(dailyPeriod({ series }), "daily-2026-12-13");
 });

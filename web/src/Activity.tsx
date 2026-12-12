@@ -5,7 +5,7 @@ import { GridComponent, TooltipComponent } from "echarts/components";
 import { SVGRenderer } from "echarts/renderers";
 import { fmt, color, type Report } from "./data";
 use([BarChart, PieChart, GridComponent, TooltipComponent, SVGRenderer]);
-const shades = ["#6656e8", "#28b39e", "#b7c2dc"];
+const shades = ["#b77647", "#88a387", "#dfdcd7"];
 const keys = ["merged", "direct", "other"] as const;
 const names = ["Merged PRs", "Direct commits", "Other events"];
 export function Activity({
@@ -28,12 +28,12 @@ export function Activity({
       tooltip: {
         trigger: "axis",
         confine: true,
-        backgroundColor: "#192339",
+        backgroundColor: "#20201e",
         textStyle: { color: "#fff", fontSize: 12 },
         borderWidth: 0,
         axisPointer: {
           type: "shadow",
-          shadowStyle: { color: "rgba(96,84,220,.05)" },
+          shadowStyle: { color: "rgba(177,110,60,.06)" },
         },
       },
       xAxis: {
@@ -47,13 +47,13 @@ export function Activity({
         type: "value",
         minInterval: 1,
         splitNumber: 3,
-        axisLabel: { color: "#8491a4", fontSize: 10 },
-        splitLine: { lineStyle: { type: "dashed", color: "#e3e8f1" } },
+        axisLabel: { color: "#858585", fontSize: 10 },
+        splitLine: { lineStyle: { type: "dashed", color: "#e8e8e8" } },
       },
       series: keys.map((key, i) => ({
         name: names[i],
         type: "bar",
-        barMaxWidth: 17,
+        barMaxWidth: 15,
         barGap: "18%",
         itemStyle: { color: shades[i], borderRadius: [4, 4, 0, 0] },
         data: days.map((d) => (d.future ? null : d[key])),
@@ -122,10 +122,10 @@ export function Distribution({
       series: [
         {
           type: "pie",
-          radius: ["68%", "94%"],
+          radius: ["70%", "94%"],
           avoidLabelOverlap: true,
           label: { show: false },
-          itemStyle: { borderWidth: 3, borderColor: "#fff", borderRadius: 5 },
+          itemStyle: { borderWidth: 2, borderColor: "#fff", borderRadius: 5 },
           data: entries.map(([name, value]) => ({
             name,
             value,

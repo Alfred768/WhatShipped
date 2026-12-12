@@ -161,7 +161,17 @@ export type View =
   | { kind: "events"; name: string }
   | { kind: "goal"; id: string }
   | { kind: "task"; n: number }
-  | { kind: "imports" | "repos" | "guide" | "history" | "sync" | "share" };
+  | {
+      kind:
+        | "brief"
+        | "connected"
+        | "imports"
+        | "repos"
+        | "guide"
+        | "history"
+        | "sync"
+        | "share";
+    };
 export const fmt = (
   d: string,
   opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" },
@@ -182,6 +192,13 @@ export const clock = (ts: string, zone: string) =>
     hour: "numeric",
     minute: "2-digit",
   });
+// A week can have only reviews or open work. Keep Daily inside the
+// selected week, even when there is no activity or Monday was quiet.
+export function dailyPeriod({ series }: Pick<Report, "series">) {
+  const days = series.filter((d) => !d.future).reverse();
+  const latest = days.find((d) => d.merged || d.direct || d.other) ?? days[0];
+  return "daily-" + latest.day;
+}
 export function duration(seconds: number | null) {
   if (seconds === null) return "—";
   if (seconds < 60) return seconds + "s";
@@ -199,13 +216,13 @@ export const labels: Record<string, string> = {
   otherBase: "Other branch",
 };
 export const color: Record<string, string> = {
-  Mixed: "#70669b",
-  Feature: "#6555e9",
-  Fix: "#ea8468",
-  Refactor: "#e9ae42",
-  Tests: "#2eb4a0",
-  Docs: "#659bee",
-  Other: "#aab4ce",
+  Mixed: "#7f8079",
+  Feature: "#b77647",
+  Fix: "#d88d73",
+  Refactor: "#d8b373",
+  Tests: "#7f987c",
+  Docs: "#83a0b2",
+  Other: "#e4c5a3",
 };
 export const linked = (l: RecordLink) =>
   l.decision === "linked" || l.decision === "confirm";

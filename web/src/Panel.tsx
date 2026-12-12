@@ -1,6 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
+  ChevronLeft,
+  Sparkles,
+  Share2,
   Check,
   Copy,
   Download,
@@ -23,11 +26,11 @@ import {
   changes,
   refLabel,
   duration,
-  type Integration,
   type View,
   type Status,
   type Report,
 } from "./data";
+import { summary } from "./ReportPage";
 import { LinkDecision, PullRow, targetName, type Vote } from "./Plan";
 
 type Props = {
@@ -39,7 +42,9 @@ type Props = {
   tell: (text: string) => void;
   restore: (v?: number) => void;
   match: (n: number, target: string) => void;
-  selectRepo: (name: string) => void;
+  selectRepo: (name: string, connected?: boolean) => void;
+  back?: () => void;
+  showReport: (daily: boolean, brief: boolean) => void;
 };
 function Link({ href, children }: { href: string; children: ReactNode }) {
   return (
@@ -49,111 +54,186 @@ function Link({ href, children }: { href: string; children: ReactNode }) {
     </a>
   );
 }
-function Repositories({ r, status, selectRepo }: Props) {
-  const [repos, setRepos] = useState<Integration[]>([]),
-    [search, query] = useState("");
-  useEffect(() => {
-    let stop = false;
-    api<Integration[]>("repositories")
-      .then((data) => {
-        if (!stop) setRepos(data);
-      })
-      .catch((e) => {
-        if (!stop) fail(String(e));
-      });
-    return () => {
-      stop = true;
-    };
-  }, [status]);
+function Repositories({ selectRepo, open }: Props) {
   const [name, set] = useState(""),
     [busy, wait] = useState(false),
     [error, fail] = useState("");
   return (
-    <>
-      <h3>Repository integrations</h3>
-      <input
-        type="search"
-        aria-label="Search repositories"
-        placeholder="Search repositories…"
-        value={search}
-        onChange={(e) => query(e.target.value)}
-      />
-      {repos
-        .filter((item) =>
-          item.repo.toLowerCase().includes(search.trim().toLowerCase()),
-        )
-        .map((item) => (
-          <button
-            className="listRow"
-            key={item.repo}
-            onClick={() => selectRepo(item.repo)}
-          >
-            <span>
-              {item.repo}
-              <small>
-                GitHub ·{" "}
-                {item.busy
-                  ? "Syncing"
-                  : item.error
-                    ? "Sync failed"
-                    : item.finished
-                      ? "Synced " + clock(item.finished, r.zone)
-                      : "Waiting for import"}
-              </small>
-              <small>
-                {item.prs} PRs · {item.commits} first-parent commits
-              </small>
-            </span>
-            {item.repo === r.repo ? (
-              <Check size={16} />
-            ) : (
-              <ChevronRight size={16} />
-            )}
-          </button>
-        ))}
-      {!!repos.length &&
-        !repos.some((item) =>
-          item.repo.toLowerCase().includes(search.trim().toLowerCase()),
-        ) && <p>No matching repositories.</p>}
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          wait(true);
-          fail("");
-          try {
-            selectRepo(
-              (await api<{ repo: string }>("repositories", { name })).repo,
-            );
-          } catch (err) {
-            fail(String(err));
-          } finally {
-            wait(false);
-          }
-        }}
-      >
-        <h4>Add a public GitHub repository</h4>
-        <label>
-          Repository URL or owner/name
-          <input
-            aria-label="Repository URL or owner/name"
-            value={name}
-            required
-            maxLength={160}
-            placeholder="owner/repository"
-            onChange={(e) => set(e.target.value)}
-          />
-        </label>
-        <p>
-          Import the current week and four previous weeks. Selected public PR,
-          issue and commit metadata goes to DeepSeek for summaries. No source
-          files or write access required.
-        </p>
-        {error && <p role="alert">{error}</p>}
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        wait(true);
+        fail("");
+        try {
+          selectRepo(
+            (await api<{ repo: string }>("repositories", { name })).repo,
+            true,
+          );
+        } catch (err) {
+          fail(String(err));
+        } finally {
+          wait(false);
+        }
+      }}
+    >
+      <label>
+        Repository URL or owner/name
+        <input
+          aria-label="Repository URL or owner/name"
+          value={name}
+          required
+          maxLength={160}
+          placeholder="owner/repository"
+          onChange={(e) => set(e.target.value)}
+        />
+      </label>
+      <p>
+        Import the current week and four previous weeks. Selected public PR,
+        issue and commit metadata goes to DeepSeek for summaries. No source
+        files or write access required.
+      </p>
+      {error && <p role="alert">{error}</p>}
+      <div className="dialogFoot">
+        <button type="button" className="outlineBtn" onClick={() => open()}>
+          Cancel
+        </button>
         <Button className="action" disabled={!name.trim() || busy}>
           <Plus size={15} />
           {busy ? "Checking GitHub…" : "Add repository"}
         </Button>
-      </form>
+      </div>
+    </form>
+  );
+}
+function Connected({ r, open, showReport }: Props) {
+  const [daily, choose] = useState(false);
+  return (
+    <>
+      <section className="connected">
+        <h3>
+          <Sparkles size={16} className="accent" />
+          See your first report
+        </h3>
+        <p>
+          Imported {r.sync.totalPrs} PRs and {r.sync.commits} commits from
+          GitHub.
+        </p>
+        <div className="dialogFoot">
+          <div className="toggle">
+            <button aria-pressed={!daily} onClick={() => choose(false)}>
+              Weekly
+            </button>
+            <button aria-pressed={daily} onClick={() => choose(true)}>
+              Daily
+            </button>
+          </div>
+          <button className="action" onClick={() => showReport(daily, true)}>
+            View Report
+          </button>
+        </div>
+      </section>
+      <div className="dialogFoot">
+        <button className="outlineBtn" onClick={() => open()}>
+          Maybe Later
+        </button>
+        <button className="action" onClick={() => showReport(daily, false)}>
+          Open Dashboard
+        </button>
+      </div>
+    </>
+  );
+}
+function Brief({ r, open }: Props) {
+  return (
+    <>
+      <section className="briefText" tabIndex={0} aria-label="Report contents">
+        <h3>Summary</h3>
+        <p>{summary(r)}</p>
+        {r.outcomes.length > 0 && (
+          <>
+            <h3>Shipped to {r.branch}</h3>
+            <ul>
+              {r.outcomes.map((g) => (
+                <li key={g.ids.join()}>
+                  <strong>{g.title}</strong>{" "}
+                  {g.parts.map((part) => (
+                    <span key={part.ids.join()}>
+                      {part.ids.map((id) => (
+                        <button
+                          key={id}
+                          className="inlineRef"
+                          onClick={() =>
+                            open(
+                              id.startsWith("p")
+                                ? { kind: "pr", id }
+                                : {
+                                    kind: "sources",
+                                    title: part.title,
+                                    ids: [id],
+                                  },
+                            )
+                          }
+                        >
+                          {refLabel(id)}
+                        </button>
+                      ))}
+                      {part.detail ||
+                        (g.parts.length > 1 ? part.title : "")}{" "}
+                    </span>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {r.openIds.length > 0 && (
+          <>
+            <h3>Still open</h3>
+            <ul>
+              {r.prs
+                .filter((p) => r.openIds.includes(p.id))
+                .map((p) => (
+                  <li key={p.id}>
+                    <button
+                      className="inlineRef"
+                      onClick={() => open({ kind: "pr", id: p.id })}
+                    >
+                      #{p.number}
+                    </button>
+                    {p.title} · {p.state}
+                  </li>
+                ))}
+            </ul>
+          </>
+        )}
+        {r.events.some((e) => e.kind === "branch" || e.kind === "review") && (
+          <>
+            <h3>Work in progress</h3>
+            <ul>
+              {r.events
+                .filter((e) => e.kind === "branch" || e.kind === "review")
+                .map((e, i) => (
+                  <li key={i}>
+                    <Link href={e.url}>{e.title}</Link> · {e.author}
+                  </li>
+                ))}
+            </ul>
+          </>
+        )}
+      </section>
+      <button className="briefNote" onClick={() => open({ kind: "imports" })}>
+        Based on {r.stats.imported} imported records · {r.stats.merged} merged
+        PRs · {r.stats.direct} direct commits
+      </button>
+      <div className="dialogFoot">
+        <button className="outlineBtn" onClick={() => open()}>
+          Close Report
+        </button>
+        <button className="action" onClick={() => open({ kind: "share" })}>
+          <Share2 />
+          Share Report
+        </button>
+      </div>
     </>
   );
 }
@@ -161,10 +241,17 @@ function Share({ r, tell }: Props) {
   const [md, set] = useState("");
   const url = "/api/export?" + params(r);
   useEffect(() => {
-    fetch(url)
+    const controller = new AbortController();
+    set("");
+    fetch(url, { signal: controller.signal })
       .then((res) => (res.ok ? res.text() : Promise.reject()))
-      .then(set)
-      .catch(() => tell("Could not export the report."));
+      .then((text) => {
+        if (!controller.signal.aborted) set(text);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) tell("Could not export the report.");
+      });
+    return () => controller.abort();
   }, [url]);
   return (
     <>
@@ -217,7 +304,9 @@ export function Panel(props: Props) {
   }
   const titles = {
     imports: "Imported records",
-    repos: "Repositories",
+    repos: "Add Integration",
+    brief: r.period.startsWith("daily") ? "Daily Report" : "Weekly Report",
+    connected: "Repository Connected!",
     sync: "Data & model activity",
     history: "Report history",
     share: "Share report",
@@ -247,12 +336,31 @@ export function Panel(props: Props) {
         if (!v) open();
       }}
     >
-      <DialogContent className="drawer">
+      <DialogContent className={"drawer " + view.kind + "Dialog"}>
+        {props.back && (
+          <button className="back" onClick={props.back}>
+            <ChevronLeft size={14} />
+            Back
+          </button>
+        )}
         <DialogTitle className="drawerTitle">{title}</DialogTitle>
         <DialogDescription className="drawerDesc">
-          {r.repo} · {r.span}
+          {view.kind === "repos" ? (
+            "Connect a public GitHub repository to WhatShipped."
+          ) : view.kind === "connected" ? (
+            <>
+              <strong>{r.repo}</strong> is now connected and tracking activity.
+            </>
+          ) : (
+            <>
+              {r.repo} · {r.span}
+              {r.scope === "mine" ? " · My work" : ""}
+            </>
+          )}
         </DialogDescription>
         <div className="drawerBody">
+          {view.kind === "connected" && <Connected {...props} />}
+          {view.kind === "brief" && <Brief {...props} />}
           {view.kind === "repos" && <Repositories {...props} />}
           {view.kind === "share" && <Share {...props} />}
           {view.kind === "sources" &&
@@ -547,10 +655,12 @@ export function Panel(props: Props) {
             <>
               <h3>Read the week, then pick a day</h3>
               <p>
-                Choose a repository and date. Select a day in the chart to see
-                only its activity in New York time. My work uses the GitHub
-                login {r.viewer || "(not signed in)"} for PR authorship, direct
-                commits and review participation.
+                Add a repository under Integration. In Reports, Daily opens the
+                latest active day of the selected week. Pick any date in the
+                chart to see only that day in New York time. Open View Report
+                and select a PR number to inspect its source. My work uses the
+                GitHub login {r.viewer || "(not signed in)"} for PR authorship,
+                direct commits and review participation.
               </p>
               <h4>How counts work</h4>
               <p>

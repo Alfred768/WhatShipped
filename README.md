@@ -4,7 +4,7 @@ What changed this week, which project goals did it support, and what is still op
 
 ## Two workflows
 
-1. **Reports** — Select a repository or add its GitHub URL. Choose Weekly or Daily and All contributors or My work. Open the imported records, the mainline changes or a chart segment to see the sources. Click a date for its daily report. Share copies or downloads Markdown for the selected snapshot.
+1. **Reports** — Pick a repository or use **Integration → Add Integration** to connect a public GitHub URL. Choose **All contributors** or **My work**. Weekly shows the whole date range. Daily opens its latest active day, or the last elapsed day of a quiet week. Click a chart date to select a specific day, including one with zero merges. Open **View Report** and click a PR number to inspect the GitHub sources. **Back** returns to the brief. **Share** copies or downloads the selected snapshot as Markdown.
 2. **Planned vs shipped** — Follow the project goal to a milestone, then to its merged and pending PRs. Check the issue status and follow the GitHub files or revision link. Confirm or reject a suggestion, unlink an incorrect reference, or link a PR manually. Undo and report history let you inspect earlier decisions. All edits stay local.
 
 A merge establishes that code reached the default branch. A release, a successful test run and a completed milestone each require additional evidence.
@@ -21,7 +21,7 @@ Put `DEEPSEEK_API_KEY` and optionally `MODEL_ID` in a local `.env` at the projec
 
 Open [WhatShipped](http://127.0.0.1:8787/reports). The first run installs dependencies and builds the UI. Run `bash scripts/setup` to rebuild from scratch. The dashboard refreshes from GitHub on startup, every 15 minutes while running, and on **Sync GitHub**. The last published version stays visible during sync. Click the sync time to inspect branches, updated PRs, model requests, cache hits and receipts.
 
-The default repository is [Alfred768/WhatShipped](https://github.com/Alfred768/WhatShipped). The repository selector accepts public projects. Connecting one stores its name locally and enables periodic refresh. Selected public titles, PR descriptions, commit subjects, issue titles and project goals go to DeepSeek for the report. API usage can incur charges. The dashboard does not send source files. Its GitHub access is read-only.
+The default repository is [Alfred768/WhatShipped](https://github.com/Alfred768/WhatShipped). The Integration page lists public projects with their import counts and sync status. Connecting one stores its name locally and enables periodic refresh. Selected public titles, PR descriptions, commit subjects, issue titles and project goals go to DeepSeek for the report. API usage can incur charges. The dashboard does not send source files. Its GitHub access is read-only.
 
 ## An example you can check
 
@@ -49,7 +49,7 @@ On Dec 12, 2026, the project snapshot for Dec 7–13 in New York contained 7 PR 
 
 ## How the design changed and who did what
 
-**Gaoyi Wu** framed the manager's question, chose this project's own GitHub activity as the data source, proposed grouping PRs into outcomes under milestones, and challenged a prototype that made a weekly start date look like the date of every merge. He requested explicit evidence, local corrections, a personal view and a simpler metadata-first workflow. The Gitmore integration and first-report experience informed the product direction.
+**Gaoyi Wu** framed the manager's question, chose this project's own GitHub activity as the data source, proposed grouping PRs into outcomes under milestones, and challenged a prototype that made a weekly start date look like the date of every merge. He requested explicit evidence, local corrections, a personal view and a simpler metadata-first workflow. He chose [Gitmore](https://gitmore.io/) as the visual reference for the sidebar, repository table, compact metrics and report dialog. The sidebar shows GitHub sync status and counts for this project.
 
 **OpenAI Codex** implemented the collector, FastAPI service, SQLite history, model integration, UI, tests and documentation with that direction. It also checked the running dashboard against the repository. **DeepSeek** is the runtime summarizer and can propose issue or milestone matches. The implementation keeps those proposals separate from accepted links. Neither the dashboard nor the Git commit author alone establishes how much of a change was written by a human.
 
