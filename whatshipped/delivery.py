@@ -51,7 +51,7 @@ def timeline(report):
                 "review",
                 r["at"],
                 p,
-                r["author"] or "unknown",
+                r["author"] or "[unlinked]",
                 r["url"],
                 r["state"] + " · " + p["title"],
             )

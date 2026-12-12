@@ -369,3 +369,50 @@ def test_failed_brief_does_not_mark_other_dates_or_scopes(source):
         assert not reports.project(snapshot, "daily-2026-12-11")["alerts"]
         assert not reports.project(snapshot, "daily-2026-12-12")["alerts"]
         assert reports.project(snapshot)["stats"]["merged"] == 2
+
+
+def test_participation_does_not_transfer_ownership(source):
+    fake, db = source
+    pages = fake.pages
+
+    def shared_work(route, **kw):
+        if route in ("/pulls/4/commits", "/pulls/6/commits"):
+            return [dict(sha="shared", author={"login": "alice"}, parents=[],
+                         html_url="https://example.com/shared",
+                         commit={"message": "Added a regression test",
+                                 "committer": {"date": "2026-12-11T04:10:00Z"}})]
+        return pages(route, **kw)
+
+    fake.pages = shared_work
+    snapshot = delivery.sync(db, model=Model())
+    mine = reports.project(snapshot, scope="mine")
+    assert mine["teamChanges"] == 3 and mine["stats"]["changes"] == 2
+    assert mine["stats"]["reviews"] == 1
+    assert [e["kind"] for e in mine["events"]].count("prCommit") == 1
+    assert all("p4" not in g["ids"] for g in mine["groups"])
+    assert "Added a regression test" in reports.markdown(mine)
+    thu = reports.project(snapshot, "daily-2026-12-10", "mine")
+    assert thu["stats"]["changes"] == 0
+    assert [e["kind"] for e in thu["events"]] == ["prCommit"]
+    assert thu["series"][3]["other"] == 1
+    assert "https://example.com/shared" not in reports.markdown(
+        reports.project(snapshot, "daily-2026-12-11", "mine")
+    )
+
+
+def test_unlinked_display_name_cannot_impersonate_github_login(source):
+    fake, db = source
+    pages = fake.pages
+
+    def unlinked(route, **kw):
+        rows = pages(route, **kw)
+        if route == "/commits":
+            rows[-1]["author"] = None
+            rows[-1]["commit"]["author"] = {"name": "alice"}
+        return rows
+
+    fake.pages = unlinked
+    snapshot = delivery.sync(db, model=Model())
+    assert reports.project(snapshot)["stats"]["direct"] == 1
+    assert reports.project(snapshot, scope="mine")["stats"]["direct"] == 0
+    assert all("c1" not in g["ids"] for g in reports.project(snapshot, scope="mine")["groups"])

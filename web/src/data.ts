@@ -101,6 +101,7 @@ export type Report = {
   distribution: Record<string, number>;
   openIds: string[];
   planIds: string[];
+  teamChanges: number;
   importedCommits: {
     sha: string;
     at: string;
@@ -210,6 +211,7 @@ export const labels: Record<string, string> = {
   merged: "Merged PR",
   direct: "Direct commit",
   branch: "Open work",
+  prCommit: "PR commit",
   opened: "Opened PR",
   closed: "Closed PR",
   review: "Review",

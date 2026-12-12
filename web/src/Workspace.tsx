@@ -18,7 +18,6 @@ import {
   PanelLeft,
   RefreshCw,
   Server,
-  Users,
   Zap,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
@@ -322,20 +321,30 @@ export function Controls({
           </select>
           <ChevronDown />
         </label>
-        <label className="select scopeSelect">
-          <Users />
-          <select
-            aria-label="Report scope"
-            value={scope}
-            onChange={(e) => setScope(e.target.value)}
+        <div
+          className="toggle scopeToggle"
+          role="group"
+          aria-label="Report scope"
+        >
+          <button
+            aria-pressed={scope === "all"}
+            onClick={() => setScope("all")}
           >
-            <option value="all">All contributors</option>
-            <option value="mine" disabled={!r.viewer}>
-              My work
-            </option>
-          </select>
-          <ChevronDown />
-        </label>
+            All contributors
+          </button>
+          <button
+            aria-pressed={scope === "mine"}
+            disabled={!r.viewer}
+            title={
+              r.viewer
+                ? "Activity for @" + r.viewer
+                : "Sign in to GitHub CLI and sync"
+            }
+            onClick={() => setScope("mine")}
+          >
+            My work
+          </button>
+        </div>
         <div className="toggle">
           <button
             aria-pressed={!daily}
@@ -351,6 +360,27 @@ export function Controls({
           </button>
         </div>
       </div>
+      {!r.viewer && (
+        <p className="scopeNote">
+          My work requires a GitHub identity. Sign in with GitHub CLI and sync
+          this repository.
+        </p>
+      )}
+      {r.scope === "mine" && (
+        <p className="scopeNote" role="status">
+          <strong>@{r.viewer}</strong> · {r.stats.changes} of {r.teamChanges}{" "}
+          mainline changes ·{" "}
+          {r.events.filter((e) => e.kind === "prCommit").length} PR commits ·{" "}
+          {r.stats.reviews} reviews
+          <span>
+            {r.stats.changes > 0 && r.stats.changes === r.teamChanges
+              ? "All mainline changes in this period are attributed to this account."
+              : r.events.length === 0
+                ? "No matching activity in this period."
+                : "Reviews and PR commits are shown separately from deliveries."}
+          </span>
+        </p>
+      )}
     </div>
   );
 }

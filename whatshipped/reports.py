@@ -29,6 +29,30 @@ def outcomes(groups, milestones):
     return sorted(result.values(), key=lambda row: not bool(row["milestone"]))
 
 
+def personal_events(r):
+    """PR commits are participation even when somebody else opened the PR.
+
+    Count a SHA once, on its own date. A review or PR commit must never
+    become a delivery or enter the mainline summarization prompt.
+    """
+    viewer = r["viewer"]
+    activity = [
+        e for e in r["events"] if e["author"] == viewer and e["kind"] != "branch"
+    ]
+    seen = {c["sha"] for c in r["mainline"] if c["direct"]}
+    for p in r["prs"]:
+        for c in p["commits"]:
+            if c["author"] != viewer or c["sha"] in seen or c["at"] > r["asOf"]:
+                continue
+            seen.add(c["sha"])
+            activity.append(dict(
+                day=str(local(c["at"], r["zone"])), id=p["id"],
+                kind="prCommit", title=f"#{p['number']} · {c['title']}",
+                author=viewer, url=c["url"], at=c["at"],
+            ))
+    return sorted(activity, key=lambda e: e["at"], reverse=True)
+
+
 def project(r, period=None, scope="all"):
     zone = r["zone"]
     today = local(r["asOf"], zone)
@@ -53,7 +77,8 @@ def project(r, period=None, scope="all"):
     def visible(author):
         return scope == "all" or author == r["viewer"]
 
-    events = [e for e in r["events"] if included(e["at"]) and visible(e["author"])]
+    activity = personal_events(r) if scope == "mine" else r["events"]
+    events = [e for e in activity if included(e["at"])]
     changes = work(events)
     # PR openings and commit objects are separate import records. Never add
     # the corresponding merge event again when counting mainline outcomes.
@@ -199,11 +224,7 @@ def project(r, period=None, scope="all"):
     first = start - timedelta(days=start.weekday())
     for offset in range(7):
         d = first + timedelta(days=offset)
-        counts = Counter(
-            e["kind"]
-            for e in r["events"]
-            if e["day"] == str(d) and visible(e["author"])
-        )
+        counts = Counter(e["kind"] for e in activity if e["day"] == str(d))
         series.append(
             dict(
                 day=str(d),
@@ -236,6 +257,7 @@ def project(r, period=None, scope="all"):
         groups=groups,
         distribution=labels,
         stats=stats,
+        teamChanges=sum(included(e["at"]) for e in work(r["events"])) if scope == "mine" else len(changes),
         importedCommits=commits,
         categoryIds=by_category,
         outcomes=outcomes(groups, milestones),
@@ -332,7 +354,8 @@ def markdown(view):
     if other:
         lines.extend(["", "## Other activity"])
     for e in other:
-        lines.append(f"- {e['kind']} · [{plain(e['title'])}]({e['url']})")
+        label = "PR commit" if e["kind"] == "prCommit" else e["kind"]
+        lines.append(f"- {label} · [{plain(e['title'])}]({e['url']})")
     return "\n".join(
         lines + ["", "Merge status does not establish production availability."]
     )

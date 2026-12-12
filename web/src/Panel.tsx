@@ -206,15 +206,20 @@ function Brief({ r, open }: Props) {
             </ul>
           </>
         )}
-        {r.events.some((e) => e.kind === "branch" || e.kind === "review") && (
+        {r.events.some((e) =>
+          ["branch", "prCommit", "review"].includes(e.kind),
+        ) && (
           <>
-            <h3>Work in progress</h3>
+            <h3>Commits and reviews</h3>
             <ul>
               {r.events
-                .filter((e) => e.kind === "branch" || e.kind === "review")
+                .filter((e) =>
+                  ["branch", "prCommit", "review"].includes(e.kind),
+                )
                 .map((e, i) => (
                   <li key={i}>
-                    <Link href={e.url}>{e.title}</Link> · {e.author}
+                    {labels[e.kind]} · <Link href={e.url}>{e.title}</Link> ·{" "}
+                    {e.author}
                   </li>
                 ))}
             </ul>
@@ -354,7 +359,7 @@ export function Panel(props: Props) {
           ) : (
             <>
               {r.repo} · {r.span}
-              {r.scope === "mine" ? " · My work" : ""}
+              {r.scope === "mine" ? " · @" + r.viewer : ""}
             </>
           )}
         </DialogDescription>
@@ -660,7 +665,10 @@ export function Panel(props: Props) {
                 chart to see only that day in New York time. Open View Report
                 and select a PR number to inspect its source. My work uses the
                 GitHub login {r.viewer || "(not signed in)"} for PR authorship,
-                direct commits and review participation.
+                direct commits, PR commits and reviews. Reviews and
+                contributions to other people's PRs do not count as your merges.
+                Scope filters public activity. It does not grant manager
+                permissions.
               </p>
               <h4>How counts work</h4>
               <p>
