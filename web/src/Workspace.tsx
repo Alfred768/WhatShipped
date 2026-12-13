@@ -25,6 +25,7 @@ import { Logo } from "./Logo";
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import {
   clock,
+  count,
   dailyPeriod,
   plus,
   type Report,
@@ -266,7 +267,8 @@ export function Controls({
     daily = r.period.startsWith("daily"),
     stamp = r.period.slice(r.period.indexOf("-") + 1);
   const step = daily ? 1 : 7;
-  const commitCount = r.events.filter((e) => e.kind === "prCommit").length;
+  const commitCount =
+    r.stats.prCommits ?? r.events.filter((e) => e.kind === "prCommit").length;
   const nav = (delta: number) =>
     setPeriod((daily ? "daily-" : "weekly-") + plus(stamp, step * delta));
   return (
@@ -377,17 +379,18 @@ export function Controls({
       )}
       {r.scope !== "all" && (
         <p className="scopeNote" role="status">
-          <strong>@{r.contributor || r.viewer}</strong> · {r.stats.changes} of{" "}
-          {r.teamChanges} mainline change{r.teamChanges === 1 ? "" : "s"} ·{" "}
-          {commitCount} PR commit{commitCount === 1 ? "" : "s"} ·{" "}
-          {r.stats.reviews} review{r.stats.reviews === 1 ? "" : "s"}
+          <strong>@{r.contributor || r.viewer}</strong>
+          {commitCount > 0 && <> · {count(commitCount, "commit")} on PRs</>}
+          {r.stats.reviews > 0 && (
+            <> · {count(r.stats.reviews, "review")}</>
+          )} · {r.stats.changes} of {count(r.teamChanges, "mainline change")}
           {r.contributor && <> · Signed in as @{r.viewer}</>}
           <span>
             {r.stats.changes > 0 && r.stats.changes === r.teamChanges
               ? "All mainline changes in this period are attributed to this account."
               : r.events.length === 0
                 ? "No matching activity in this period."
-                : "Reviews and PR commits are shown separately from deliveries."}
+                : "Merges count toward the PR author. Commits and reviews count toward their own authors."}
           </span>
         </p>
       )}

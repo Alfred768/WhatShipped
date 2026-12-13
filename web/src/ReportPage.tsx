@@ -11,6 +11,9 @@ import { Card } from "./components/ui/card";
 import { PullRow } from "./Plan";
 import {
   fmt,
+  contributions,
+  reportSummary,
+  type Contributions,
   changes,
   duration,
   labels,
@@ -28,72 +31,143 @@ const Distribution = lazy(() =>
 );
 type Open = (v: View) => void;
 
-export function summary(r: Report) {
-  if (r.needsBrief) return "Summarizing @" + r.contributor + "’s changes…";
-  if (r.summary) return r.summary;
-  if (r.stats.changes)
-    return "The original GitHub entries for this period are listed below.";
-  if (!r.events.length) return "No activity recorded for this period.";
-  return (
-    "No changes landed on " +
-    r.branch +
-    ". " +
-    labels[r.events[0].kind] +
-    " · " +
-    r.events[0].title
-  );
-}
-
-function Metrics({ r, open }: { r: Report; open: Open }) {
+function Metrics({
+  r,
+  open,
+  activity,
+}: {
+  r: Report;
+  open: Open;
+  activity?: Contributions;
+}) {
   const { stats } = r;
   const changesList = changes(r);
-  const merges = changesList.filter((e) => e.kind === "merged");
-  const cards = [
-    {
+  const mainline = {
+    title: "Mainline changes",
+    value: stats.changes,
+    line: stats.merged + " merged + " + stats.direct + " direct",
+    view: {
+      kind: "sources",
       title: "Mainline changes",
-      value: stats.changes,
-      line: stats.merged + " merged + " + stats.direct + " direct",
-      ids: changesList,
+      ids: changesList.map((e) => e.id),
     },
-    {
-      title: "Merged PRs",
-      value: stats.merged,
-      line: "Merged into " + r.branch,
-      ids: merges,
-    },
-    {
-      title: "Open PRs",
-      value: stats.open,
-      line: "Including drafts at cutoff",
-      ids: null,
-    },
-    {
-      title: "Median time to merge",
-      value: duration(stats.seconds),
-      line: "From PR creation to merge",
-      ids: merges,
-    },
-  ];
+  } as const;
+  const merges = changesList
+    .filter((e) => e.kind === "merged")
+    .map((e) => e.id);
+  const cards: {
+    title: string;
+    value: string | number;
+    line: string;
+    view: View;
+  }[] = activity
+    ? [
+        {
+          title: "Commits on PRs",
+          value: activity.commits,
+          line: "Unique commits by author",
+          view: {
+            kind: "events",
+            name: "Commits on PRs",
+            eventKind: "prCommit",
+          },
+        },
+        {
+          title: "PRs contributed to",
+          value: activity.prs,
+          line: "With commits or reviews",
+          view: { kind: "brief" },
+        },
+        {
+          title: "Reviews",
+          value: stats.reviews,
+          line: "Submitted on GitHub",
+          view: { kind: "events", name: "Reviews", eventKind: "review" },
+        },
+        mainline,
+      ]
+    : [
+        mainline,
+        {
+          title: "Merged PRs",
+          value: stats.merged,
+          line: "Merged into " + r.branch,
+          view: { kind: "sources", title: "Merged PRs", ids: merges },
+        },
+        {
+          title: "Open PRs",
+          value: stats.open,
+          line: "Including drafts at cutoff",
+          view: { kind: "events", name: "Open PRs" },
+        },
+        {
+          title: "Median time to merge",
+          value: duration(stats.seconds),
+          line: "From PR creation to merge",
+          view: { kind: "sources", title: "Median time to merge", ids: merges },
+        },
+      ];
   return (
     <div className="metrics">
-      {cards.map(({ title, value, line, ids }) => (
-        <button
-          className="metric"
-          key={title}
-          onClick={() =>
-            open(
-              ids
-                ? { kind: "sources", title, ids: ids.map((e) => e.id) }
-                : { kind: "events", name: "Open PRs" },
-            )
-          }
-        >
+      {cards.map(({ title, value, line, view }) => (
+        <button className="metric" key={title} onClick={() => open(view)}>
           <span>{title}</span>
           <strong>{value}</strong>
           <small>{line}</small>
         </button>
       ))}
     </div>
+  );
+}
+
+function ContributionsByPR({
+  activity,
+  open,
+}: {
+  activity: Contributions;
+  open: Open;
+}) {
+  const total = activity.groups.reduce((n, g) => n + g.entries.length, 0);
+  return (
+    <Card className="box">
+      <div className="panelHeading">
+        <h2>Contributions by PR</h2>
+        <button className="plainLink" onClick={() => open({ kind: "brief" })}>
+          View all <ArrowRight />
+        </button>
+      </div>
+      <div className="prBars">
+        {activity.groups.slice(0, 3).map(({ id, pull, label, entries }) => (
+          <button
+            key={id}
+            onClick={() =>
+              open({
+                kind: "events",
+                name: "Contributions to " + refLabel(id),
+                pullId: id,
+              })
+            }
+          >
+            <span className="between">
+              <span>
+                {refLabel(id)}
+                {pull && (
+                  <>
+                    {" "}
+                    · {pull.state} · opened by @{pull.author}
+                  </>
+                )}
+              </span>
+              <b>{label}</b>
+            </span>
+            <strong>{pull?.title || entries[0].title}</strong>
+            <span className="prTrack">
+              <span style={{ width: (100 * entries.length) / total + "%" }} />
+            </span>
+          </button>
+        ))}
+      </div>
+    </Card>
   );
 }
 
@@ -109,10 +183,15 @@ export function ReportPage({
   showPlan: () => void;
 }) {
   const { stats } = r;
+  const activity = contributions(r);
+  const participationOnly = activity && !stats.changes;
   const other = r.events.filter((e) => !["direct", "merged"].includes(e.kind));
+  const byPR = activity && (
+    <ContributionsByPR activity={activity} open={open} />
+  );
   return (
     <div className="reportBody">
-      <Metrics r={r} open={open} />
+      <Metrics r={r} open={open} activity={activity} />
       <Card className="box highlights">
         <div className="panelHeading">
           <h2>
@@ -132,9 +211,9 @@ export function ReportPage({
             </button>
           </div>
         </div>
-        <p aria-live="polite">{summary(r)}</p>
+        <p aria-live="polite">{reportSummary(r, activity)}</p>
         <div className="summaryMeta">
-          {stats.imported > 0 ? (
+          {stats.imported > 0 && !participationOnly ? (
             <button onClick={() => open({ kind: "imports" })}>
               {stats.imported} imported{" "}
               {stats.imported === 1 ? "record" : "records"} · {stats.created}{" "}
@@ -170,139 +249,153 @@ export function ReportPage({
             <Activity r={r} select={selectDay} />
           </Suspense>
         </Card>
-        <Card className="box">
-          <div className="panelHeading">
-            <h2>Work distribution</h2>
-            <span className="subtle">{r.branch}</span>
-          </div>
-          <Suspense fallback={<div className="bars" />}>
-            <Distribution
-              r={r}
-              pick={(s) =>
-                open({
-                  kind: "sources",
-                  title: s + " changes",
-                  ids: r.categoryIds[s],
-                })
-              }
-            />
-          </Suspense>
-        </Card>
-      </div>
-      <Card className="box landing">
-        <div className="panelHeading">
-          <h2>What landed</h2>
-          <button className="plainLink" onClick={showPlan}>
-            Planned vs shipped
-            <ArrowRight />
-          </button>
-        </div>
-        <a
-          href={r.goal.source}
-          className="briefGoal"
-          target="_blank"
-          rel="noreferrer"
-        >
-          <strong>
-            {r.goal.file === "GitHub" ? "Repository context" : "Project goal"}{" "}
-            <ArrowUpRight size={13} />
-          </strong>{" "}
-          {r.goal.objective}
-        </a>
-        <div className="outcomeLine columnNames">
-          <span>Outcome</span>
-          <span>Milestone</span>
-          <span>Sources</span>
-          <span />
-        </div>
-        {r.outcomes.map((g) => (
-          <button
-            key={g.ids.join()}
-            className="outcomeLine"
-            onClick={() =>
-              open(
-                g.milestone
-                  ? { kind: "goal", id: g.milestone }
-                  : { kind: "sources", title: g.title, ids: g.ids },
-              )
-            }
-          >
-            <span>
-              <strong>{g.title}</strong>
-              <small>
-                {g.parts.length > 1
-                  ? g.parts.map((p) => p.title).join(" · ")
-                  : g.parts[0].detail}
-              </small>
-            </span>
-            <span>
-              {g.milestone ? (
-                <span className="pill neutral">{g.milestone}</span>
-              ) : (
-                "—"
-              )}
-            </span>
-            <span className="sourceList">
-              {g.ids.map((id) => (
-                <span key={id}>
-                  {id[0] === "p" && <GitMerge />}
-                  {refLabel(id)}
-                </span>
-              ))}
-            </span>
-            <ChevronRight />
-          </button>
-        ))}
-        {!r.outcomes.length && (
-          <p className="empty">No merges or direct commits in this period.</p>
+        {participationOnly ? (
+          byPR
+        ) : (
+          <Card className="box">
+            <div className="panelHeading">
+              <h2>Work distribution</h2>
+              <span className="subtle">{r.branch}</span>
+            </div>
+            <Suspense fallback={<div className="bars" />}>
+              <Distribution
+                r={r}
+                pick={(s) =>
+                  open({
+                    kind: "sources",
+                    title: s + " changes",
+                    ids: r.categoryIds[s],
+                  })
+                }
+              />
+            </Suspense>
+          </Card>
         )}
-      </Card>
-      <div className="graphs lower">
-        <Card className="box">
+      </div>
+      {!participationOnly && (
+        <Card className="box landing">
           <div className="panelHeading">
-            <h2>Open pull requests</h2>
-            <span className="pill neutral">{stats.open}</span>
-          </div>
-          {r.prs
-            .filter((p) => r.openIds.includes(p.id))
-            .map((p) => (
-              <PullRow key={p.id} p={p} open={open} />
-            ))}
-          {!stats.open && (
-            <p className="empty">No open pull requests at cutoff.</p>
-          )}
-        </Card>
-        <Card className="box">
-          <div className="panelHeading">
-            <h2>Other activity</h2>
-            <button
-              className="plainLink"
-              onClick={() => open({ kind: "events", name: "Activity log" })}
-            >
-              View all <ArrowRight />
+            <h2>What landed</h2>
+            <button className="plainLink" onClick={showPlan}>
+              Planned vs shipped
+              <ArrowRight />
             </button>
           </div>
-          {other.slice(0, 3).map((e, i) => (
-            <a
-              key={i}
-              className="event"
-              href={e.url}
-              target="_blank"
-              rel="noreferrer"
+          <a
+            href={r.goal.source}
+            className="briefGoal"
+            target="_blank"
+            rel="noreferrer"
+          >
+            <strong>
+              {r.goal.file === "GitHub" ? "Repository context" : "Project goal"}{" "}
+              <ArrowUpRight size={13} />
+            </strong>{" "}
+            {r.goal.objective}
+          </a>
+          <div className="outcomeLine columnNames">
+            <span>Outcome</span>
+            <span>Milestone</span>
+            <span>Sources</span>
+            <span />
+          </div>
+          {r.outcomes.map((g) => (
+            <button
+              key={g.ids.join()}
+              className="outcomeLine"
+              onClick={() =>
+                open(
+                  g.milestone
+                    ? { kind: "goal", id: g.milestone }
+                    : { kind: "sources", title: g.title, ids: g.ids },
+                )
+              }
             >
               <span>
-                <span className="eventInfo">
-                  {labels[e.kind]} · {clock(e.at, r.zone)}
-                </span>
-                {e.title}
+                <strong>{g.title}</strong>
+                <small>
+                  {g.parts.length > 1
+                    ? g.parts.map((p) => p.title).join(" · ")
+                    : g.parts[0].detail}
+                </small>
               </span>
-              <ArrowUpRight />
-            </a>
+              <span>
+                {g.milestone ? (
+                  <span className="pill neutral">{g.milestone}</span>
+                ) : (
+                  "—"
+                )}
+              </span>
+              <span className="sourceList">
+                {g.ids.map((id) => (
+                  <span key={id}>
+                    {id[0] === "p" && <GitMerge />}
+                    {refLabel(id)}
+                  </span>
+                ))}
+              </span>
+              <ChevronRight />
+            </button>
           ))}
-          {!other.length && (
-            <p className="empty">No other activity in this period.</p>
+          {!r.outcomes.length && (
+            <p className="empty">No merges or direct commits in this period.</p>
           )}
         </Card>
+      )}
+      <div className={participationOnly && !stats.open ? "" : "graphs lower"}>
+        {(!participationOnly || stats.open > 0) && (
+          <Card className="box">
+            <div className="panelHeading">
+              <h2>Open pull requests</h2>
+              <span className="pill neutral">{stats.open}</span>
+            </div>
+            {r.prs
+              .filter((p) => r.openIds.includes(p.id))
+              .map((p) => (
+                <PullRow key={p.id} p={p} open={open} />
+              ))}
+            {!stats.open && (
+              <p className="empty">No open pull requests at cutoff.</p>
+            )}
+          </Card>
+        )}
+        {activity && !participationOnly ? (
+          byPR
+        ) : (
+          <Card className="box">
+            <div className="panelHeading">
+              <h2>
+                {participationOnly ? "Contribution timeline" : "Other activity"}
+              </h2>
+              <button
+                className="plainLink"
+                onClick={() => open({ kind: "events", name: "Activity log" })}
+              >
+                View all <ArrowRight />
+              </button>
+            </div>
+            {other.slice(0, participationOnly ? 10 : 3).map((e, i) => (
+              <a
+                key={i}
+                className="event"
+                href={e.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <span>
+                  <span className="eventInfo">
+                    {labels[e.kind]} · {clock(e.at, r.zone)}
+                  </span>
+                  {e.title}
+                </span>
+                <ArrowUpRight />
+              </a>
+            ))}
+            {!other.length && (
+              <p className="empty">No other activity in this period.</p>
+            )}
+          </Card>
+        )}
       </div>
     </div>
   );

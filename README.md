@@ -19,6 +19,8 @@ A merge belongs to the PR author. Direct commits use the GitHub login, with unli
 
 **Contributor** searches linked authors and reviewers from the current repository snapshot. Counts reflect the selected day or week. Pick a handle to filter changes, reviews, activity charts, milestone evidence and Markdown exports. The account menu continues to show the signed-in user. Switching repositories clears the selection.
 
+**Check a contributor report.** Choose a contributor who committed to a PR opened by someone else. Switch from Daily to Weekly within the same snapshot. The weekly **Commits on PRs** count should equal the sum of the seven daily counts. **PRs contributed to** counts distinct PRs with commits or submitted reviews, so the same PR can appear on two days and count once for the week. Open **Contributions by PR** to see the selected person's dated GitHub links and the original PR author. When the contributor has no mainline changes, **Activity Summary** uses those records directly and the PR breakdown takes the place of the empty mainline chart.
+
 When a contributor owns only part of the work, the dashboard shows the source records first and requests a separate DeepSeek brief for those changes. A successful result is cached per account, snapshot, period and contributor. Reading or exporting a report never triggers inference. An empty selection produces no AI claims.
 
 ## Where milestones come from

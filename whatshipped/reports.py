@@ -89,6 +89,30 @@ def roster(r, commits, included):
     )
 
 
+def count(n, noun):
+    return f"{n} {noun}" + ("" if n == 1 else "s")
+
+
+def activity_label(counts):
+    return " and ".join(
+        count(counts[k], noun)
+        for k, noun in (("prCommit", "commit"), ("review", "review"))
+        if counts[k]
+    )
+
+
+def contribution_summary(subject, events):
+    """Use the same scoped, SHA-deduplicated events as the picker."""
+    counts = Counter(e["kind"] for e in events)
+    ids = {e["id"] for e in events if e["kind"] in ("prCommit", "review")}
+    text = (
+        f"@{subject} contributed {activity_label(counts)} across {count(len(ids), 'PR')}."
+        if ids
+        else ""
+    )
+    return dict(prCommits=counts["prCommit"], participatingPrs=len(ids)), text
+
+
 def selected_brief(r, period, scope, contributor, changes, total, db, model):
     # Reuse a snapshot brief only for exactly the same evidence set. Filtering
     # group IDs on a mixed-author summary would preserve another person's prose.
@@ -230,6 +254,10 @@ def project(r, period=None, scope="all", contributor=None, *, db=None, model=Non
         seconds=median(times) if times else None,
         reviews=sum(e["kind"] == "review" for e in events),
     )
+    activity_summary = ""
+    if subject:
+        participation_counts, activity_summary = contribution_summary(subject, events)
+        stats.update(participation_counts)
 
     # An issue's milestone follows its accepted issue link. A separate PR
     # assignment or explicit goal tag stays independent of the issue.
@@ -324,6 +352,8 @@ def project(r, period=None, scope="all", contributor=None, *, db=None, model=Non
                 future=d > today,
                 merged=counts["merged"],
                 direct=counts["direct"],
+                prCommits=counts["prCommit"],
+                reviews=counts["review"],
                 other=sum(counts.values()) - counts["merged"] - counts["direct"],
             )
         )
@@ -350,6 +380,7 @@ def project(r, period=None, scope="all", contributor=None, *, db=None, model=Non
         events=events,
         series=series,
         summary=brief["summary"],
+        activitySummary=activity_summary,
         groups=groups,
         distribution=labels,
         stats=stats,
@@ -395,21 +426,27 @@ def markdown(view):
     if view["scope"] == "contributor":
         scope = "Contributor · @" + plain(view["contributor"])
 
-    def count(n, noun):
-        return f"{n} {noun}" + ("" if n == 1 else "s")
-
+    participation_by_pr = defaultdict(list)
+    if view["activitySummary"]:
+        for e in view["events"]:
+            if e["kind"] in ("prCommit", "review"):
+                participation_by_pr[e["id"]].append(e)
     lines = [
         f"# {view['repo']} · {view['span']}",
         f"{scope} · {view['zone']} · As of {view['asOf']}",
         "",
-        plain(view["summary"])
+        plain(" ".join(filter(None, (view["summary"], view["activitySummary"]))))
         or (
             "See the source records below."
             if stats["changes"]
             else "No mainline changes in this period."
         ),
         "",
-        f"{count(stats['imported'], 'imported record')} ({count(stats['created'], 'PR opening')} and {count(stats['commits'], 'first-parent commit')})",
+        (
+            "## Authored PRs and direct commits"
+            if participation_by_pr
+            else f"{count(stats['imported'], 'imported record')} ({count(stats['created'], 'PR opening')} and {count(stats['commits'], 'first-parent commit')})"
+        ),
         "",
         " · ".join(
             [
@@ -422,6 +459,23 @@ def markdown(view):
     ]
     if stats["seconds"] is not None:
         lines.append(f"Median time to merge · {stats['seconds']:g} seconds")
+    if participation_by_pr:
+        lines.extend(["", "## Contributions by PR"])
+        pulls = {p["id"]: p for p in view["prs"]}
+        for identifier, entries in participation_by_pr.items():
+            p = pulls.get(identifier)
+            label = "#" + identifier[1:]
+            heading = (
+                f"{label} {plain(p['title'])} · {p['state']} · opened by @{plain(p['author'])}"
+                if p
+                else label
+            )
+            breakdown = activity_label(Counter(e["kind"] for e in entries))
+            lines.extend(["", f"### {heading} · {breakdown}"])
+            for e in entries:
+                kind = "Commit" if e["kind"] == "prCommit" else "Review"
+                title = e["title"].removeprefix(label + " · ")
+                lines.append(f"- {e['day']} · {kind} · [{plain(title)}]({e['url']})")
     evidence = {e["id"]: e for e in work(view["events"])}
     for group in view["outcomes"]:
         lines.extend(["", "## " + plain(group["title"])])
@@ -456,7 +510,12 @@ def markdown(view):
             lines.append(
                 f"- [#{p['number']} {plain(p['title'])}]({p['url']}) · {p['state']}"
             )
-    other = [e for e in view["events"] if e["kind"] not in ("merged", "direct")]
+    other = [
+        e
+        for e in view["events"]
+        if e["kind"] not in ("merged", "direct")
+        and not (participation_by_pr and e["kind"] in ("prCommit", "review"))
+    ]
     if other:
         lines.extend(["", "## Other activity"])
     for e in other:

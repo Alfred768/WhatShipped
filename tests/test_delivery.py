@@ -408,6 +408,8 @@ def test_participation_does_not_transfer_ownership(source):
     assert mine["teamChanges"] == 3 and mine["stats"]["changes"] == 2
     assert mine["stats"]["reviews"] == 1
     assert [e["kind"] for e in mine["events"]].count("prCommit") == 1
+    assert mine["stats"]["prCommits"] == 1
+    assert "1 commit and 1 review" in mine["activitySummary"]
     assert all("p4" not in g["ids"] for g in mine["groups"])
     assert "Added a regression test" in reports.markdown(mine)
     thu = reports.project(snapshot, "daily-2026-12-10", "mine")
@@ -637,10 +639,86 @@ def test_review_only_member_and_bot_cannot_inherit_delivery_or_ai(source):
             snapshot, scope="contributor", contributor=login, db=db, model=model
         )
         assert [e["kind"] for e in row["events"]] == [kind]
+        assert row["stats"]["participatingPrs"] == 1
+        assert ("1 review" if kind == "review" else "1 commit") in row[
+            "activitySummary"
+        ]
         assert row["prs"][0]["number"] == 4 and row["planIds"] == []
         assert not row["stats"]["changes"] and not row["summary"]
         assert not row["needsBrief"] and not row["receipts"]
     assert model.calls == 0
+
+
+def test_contributor_commits_match_daily_weekly_picker_chart_and_export(source):
+    fake, db = source
+    pages = fake.pages
+
+    def commit(n):
+        return dict(
+            sha=f"feature{n}",
+            author={"login": "helper" if n < 9 else "someone-else"},
+            html_url=f"https://example.com/commit/feature{n}",
+            commit={
+                "message": f"Improvement {n}",
+                # First two commits are on Friday in New York.
+                "committer": {"date": END if n < 3 else NOW},
+            },
+        )
+
+    def shared_work(route, **kw):
+        if route == "/pulls/4/commits":
+            return [commit(n) for n in range(1, 6)]
+        if route == "/pulls/6/commits":
+            return [commit(n) for n in (6, 7, 8, 9)]
+        if route == "/pulls":
+            rows = pages(route, **kw)
+            for row in rows:
+                if row["number"] == 4:
+                    row["merged_at"] = row["closed_at"] = NOW
+            return rows
+        return pages(route, **kw)
+
+    fake.pages = shared_work
+    snapshot = delivery.sync(db, model=Model())
+    app = server.create(False)
+    app.state.auth.sessions["alice-test"] = Account(
+        1, "alice", "test-token", time.monotonic() + 60
+    )
+    with TestClient(app, base_url=URL) as client:
+        client.cookies.set(app.state.auth.cookie, "alice-test")
+        for period, expected in [
+            ("daily-2026-12-11", 2),
+            ("daily-2026-12-12", 6),
+            ("weekly-2026-12-07", 8),
+        ]:
+            args = dict(
+                scope="contributor",
+                contributor="helper",
+                period=period,
+                version=snapshot["version"],
+            )
+            row = client.get("/api/report", params=args).json()
+            author = next(c for c in row["contributors"] if c["login"] == "helper")
+            assert author["commits"] == row["stats"]["prCommits"] == expected
+            assert [d["prCommits"] for d in row["series"]][4:6] == [2, 6]
+            assert not row["stats"]["changes"] and not row["outcomes"]
+            assert not row["openIds"] and not row["planIds"]
+            assert not row["needsBrief"] and not row["receipts"] and not row["summary"]
+            assert row["viewer"] == "alice"
+            assert len(row["events"]) == expected
+            assert {e["author"] for e in row["events"]} == {"helper"}
+            assert row["stats"]["participatingPrs"] == (1 if expected == 2 else 2)
+            assert f"@helper contributed {expected} commits" in row["activitySummary"]
+            md = client.get("/api/export", params=args).text
+            assert row["activitySummary"] in md and "## Contributions by PR" in md
+            assert md.count("https://example.com/commit/feature") == expected
+            assert "Improvement 9" not in md and "0 imported" not in md
+            if expected == 8:
+                assert "merged · opened by @bob · 5 commits" in md
+                assert "draft · opened by @alice · 3 commits" in md
+                assert "No mainline changes" not in md
+    mine = reports.project(dict(snapshot, viewer="helper"), scope="mine")
+    assert mine["stats"] == row["stats"] and mine["events"] == row["events"]
 
 
 def test_contributor_ai_failure_keeps_sources_and_can_retry(source):

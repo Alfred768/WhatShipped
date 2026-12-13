@@ -716,6 +716,41 @@ footer button {
 .activity {
   padding: 0 19px 16px;
 }
+.prBars {
+  display: grid;
+  flex: 1;
+  padding: 6px 0 10px;
+}
+.prBars button {
+  padding: 12px 24px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.prBars button:hover {
+  background: #fafafa;
+}
+.prBars .between {
+  font-size: 12px;
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+.prBars b {
+  color: #365f8e;
+}
+.prBars strong {
+  display: block;
+  font-weight: 500;
+  margin: 4px 0 10px;
+}
+.prTrack, .prTrack span {
+  display: block;
+  height: 6px;
+  border-radius: 4px;
+  background: #ecf1f6;
+}
+.prTrack span {
+  background: #527eae;
+}
 .legend {
   font-size: 12px;
   color: var(--muted);

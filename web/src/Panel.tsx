@@ -25,13 +25,16 @@ import {
   clock,
   labels,
   changes,
+  contributions,
+  reportSummary,
+  exportText,
+  count,
   refLabel,
   duration,
   type View,
   type Status,
   type Report,
 } from "./data";
-import { summary } from "./ReportPage";
 import { LocalMilestone, RemoveMilestone } from "./LocalMilestone";
 import { LinkDecision, PullRow, targetName, type Vote } from "./Plan";
 
@@ -185,11 +188,52 @@ function Connected({ r, open, showReport }: Props) {
   );
 }
 function Brief({ r, open }: Props) {
+  const activity = contributions(r);
   return (
     <>
       <section className="briefText" tabIndex={0} aria-label="Report contents">
         <h3>Summary</h3>
-        <p>{summary(r)}</p>
+        <p>{reportSummary(r, activity)}</p>
+        {activity && (
+          <>
+            <h3>Contributions by PR</h3>
+            {r.summary && <p>{activity.summary}</p>}
+            {activity.groups.map(({ id, pull, label, entries }) => (
+              <div key={id}>
+                <h4>
+                  {pull ? (
+                    <button
+                      className="inlineRef"
+                      onClick={() => open({ kind: "pr", id })}
+                    >
+                      {refLabel(id)}
+                    </button>
+                  ) : (
+                    refLabel(id) + " "
+                  )}
+                  {pull?.title} · {label}
+                </h4>
+                {pull && (
+                  <small>
+                    {pull.state} · opened by @{pull.author}
+                  </small>
+                )}
+                <ul>
+                  {entries.map((e, i) => (
+                    <li key={i}>
+                      <Link href={e.url}>
+                        {e.title.replace(refLabel(id) + " · ", "")}
+                      </Link>
+                      <small>
+                        {labels[e.kind]} · {clock(e.at, r.zone)} ET
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </>
+        )}
         {r.outcomes.length > 0 && (
           <>
             <h3>Shipped to {r.branch}</h3>
@@ -247,30 +291,41 @@ function Brief({ r, open }: Props) {
             </ul>
           </>
         )}
-        {r.events.some((e) =>
-          ["branch", "prCommit", "review"].includes(e.kind),
-        ) && (
-          <>
-            <h3>Commits and reviews</h3>
-            <ul>
-              {r.events
-                .filter((e) =>
-                  ["branch", "prCommit", "review"].includes(e.kind),
-                )
-                .map((e, i) => (
-                  <li key={i}>
-                    {labels[e.kind]} · <Link href={e.url}>{e.title}</Link> ·{" "}
-                    {e.author}
-                  </li>
-                ))}
-            </ul>
-          </>
-        )}
+        {!activity &&
+          r.events.some((e) =>
+            ["branch", "prCommit", "review"].includes(e.kind),
+          ) && (
+            <>
+              <h3>Commits and reviews</h3>
+              <ul>
+                {r.events
+                  .filter((e) =>
+                    ["branch", "prCommit", "review"].includes(e.kind),
+                  )
+                  .map((e, i) => (
+                    <li key={i}>
+                      {labels[e.kind]} · <Link href={e.url}>{e.title}</Link> ·{" "}
+                      {e.author}
+                    </li>
+                  ))}
+              </ul>
+            </>
+          )}
       </section>
-      <button className="briefNote" onClick={() => open({ kind: "imports" })}>
-        Based on {r.stats.imported} imported records · {r.stats.merged} merged
-        PRs · {r.stats.direct} direct commits
-      </button>
+      {activity ? (
+        <button
+          className="briefNote"
+          onClick={() => open({ kind: "events", name: "Activity log" })}
+        >
+          Open activity log · {count(r.stats.changes, "mainline change")}{" "}
+          credited to @{r.contributor || r.viewer}
+        </button>
+      ) : (
+        <button className="briefNote" onClick={() => open({ kind: "imports" })}>
+          Based on {r.stats.imported} imported records · {r.stats.merged} merged
+          PRs · {r.stats.direct} direct commits
+        </button>
+      )}
       <div className="dialogFoot">
         <button className="outlineBtn" onClick={() => open()}>
           Close Report
@@ -293,7 +348,7 @@ function Share({ r, tell }: Props) {
     fetch(url, { headers: identityHeaders(), signal: controller.signal })
       .then((res) => (res.ok ? res.text() : Promise.reject()))
       .then((text) => {
-        if (!controller.signal.aborted) set(text);
+        if (!controller.signal.aborted) set(exportText(r, text));
       })
       .catch(() => {
         if (!controller.signal.aborted) tell("Could not export the report.");
@@ -381,6 +436,16 @@ export function Panel(props: Props) {
         ? view.title
         : titles[view.kind];
   const p = view.kind === "pr" ? pull(view.id) : null;
+  const selectedEvents =
+    view.kind === "events"
+      ? r.events.filter(
+          (e) =>
+            (!view.eventKind || e.kind === view.eventKind) &&
+            (!view.pullId ||
+              (e.id === view.pullId &&
+                ["prCommit", "review"].includes(e.kind))),
+        )
+      : [];
   const t =
     view.kind === "task" ? r.issues.find((i) => i.number === view.n) : null;
   const m =
@@ -482,9 +547,10 @@ export function Panel(props: Props) {
           )}
           {view.kind === "events" && (
             <>
+              {view.pullId && pull(view.pullId) && sources([view.pullId])}
               {view.name === "Open PRs"
                 ? sources(r.openIds)
-                : r.events.map((e, i) => (
+                : selectedEvents.map((e, i) => (
                     <div className="stackRow" key={i}>
                       <small>
                         {labels[e.kind]} · {clock(e.at, r.zone)} · {e.author}
@@ -492,9 +558,8 @@ export function Panel(props: Props) {
                       <Link href={e.url}>{e.title}</Link>
                     </div>
                   ))}
-              {!(view.name === "Open PRs" ? r.openIds : r.events).length && (
-                <p>No records in this period.</p>
-              )}
+              {!(view.name === "Open PRs" ? r.openIds : selectedEvents)
+                .length && <p>No records in this period.</p>}
             </>
           )}
           {p && (

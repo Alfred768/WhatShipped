@@ -3,11 +3,8 @@ import { init, use } from "echarts/core";
 import { BarChart, PieChart } from "echarts/charts";
 import { GridComponent, TooltipComponent } from "echarts/components";
 import { SVGRenderer } from "echarts/renderers";
-import { fmt, color, type Report } from "./data";
+import { activityColumns, fmt, color, type Report } from "./data";
 use([BarChart, PieChart, GridComponent, TooltipComponent, SVGRenderer]);
-const shades = ["#b77647", "#88a387", "#dfdcd7"];
-const keys = ["merged", "direct", "other"] as const;
-const names = ["Merged PRs", "Direct commits", "Other events"];
 export function Activity({
   r,
   select,
@@ -17,6 +14,7 @@ export function Activity({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const days = r.series;
+  const columns = activityColumns(r);
   useEffect(() => {
     const node = ref.current!,
       chart = init(node, undefined, { renderer: "svg" });
@@ -50,13 +48,13 @@ export function Activity({
         axisLabel: { color: "#858585", fontSize: 10 },
         splitLine: { lineStyle: { type: "dashed", color: "#e8e8e8" } },
       },
-      series: keys.map((key, i) => ({
-        name: names[i],
+      series: columns.map(({ name, color, values }) => ({
+        name,
         type: "bar",
         barMaxWidth: 15,
         barGap: "18%",
-        itemStyle: { color: shades[i], borderRadius: [4, 4, 0, 0] },
-        data: days.map((d) => (d.future ? null : d[key])),
+        itemStyle: { color, borderRadius: [4, 4, 0, 0] },
+        data: days.map((d, i) => (d.future ? null : values[i])),
       })),
     });
     chart.getZr().on("click", (e) => {
@@ -76,23 +74,23 @@ export function Activity({
   return (
     <div className="activity">
       <div className="legend">
-        {names.map((n, i) => (
-          <span key={n}>
-            <i style={{ background: shades[i] }} />
-            {n}
+        {columns.map(({ name, color }) => (
+          <span key={name}>
+            <i style={{ background: color }} />
+            {name}
           </span>
         ))}
       </div>
       <div ref={ref} className="bars" aria-hidden />
       <div className="dates">
-        {days.map((d) => (
+        {days.map((d, i) => (
           <button
             key={d.day}
             disabled={d.future}
             aria-label={
               fmt(d.day) +
               ", " +
-              keys.map((k, i) => d[k] + " " + names[i]).join(", ")
+              columns.map((c) => c.values[i] + " " + c.name).join(", ")
             }
             aria-pressed={r.period === "daily-" + d.day}
             onClick={() => select(d.day)}

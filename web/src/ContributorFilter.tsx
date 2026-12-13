@@ -1,14 +1,12 @@
 import { useState } from "react";
 import { Popover } from "radix-ui";
 import { Check, ChevronDown, Search, Users } from "lucide-react";
-import type { Contributor, Report } from "./data";
+import { count, type Contributor, type Report } from "./data";
 
 function activity(c: Contributor) {
-  const count = (n: number, noun: string) =>
-    n + " " + noun + (n === 1 ? "" : "s");
   if (c.changes) return count(c.changes, "change");
   if (c.reviews) return count(c.reviews, "review");
-  if (c.commits) return count(c.commits, "PR commit");
+  if (c.commits) return count(c.commits, "commit") + " on PRs";
   if (c.opened) return count(c.opened, "new PR");
   return "0 changes";
 }
@@ -82,7 +80,7 @@ export function ContributorFilter({
             />
           </label>
           <div className="memberMeta">
-            Imported contributors · {members.length}
+            {r.span} · {count(members.length, "contributor")}
           </div>
           <div className="memberList">
             {members.map((c) => (

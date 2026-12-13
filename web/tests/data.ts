@@ -7,6 +7,10 @@ import {
   plus,
   fmt,
   changes,
+  contributions,
+  reportSummary,
+  activityColumns,
+  exportText,
   refLabel,
   params,
   type Report,
@@ -88,4 +92,92 @@ test("contributor export keeps the selected handle separate from the viewer", ()
   assert.equal(query.get("scope"), "contributor");
   assert.equal(query.has("viewer"), false);
   assert.equal(query.get("version"), "29");
+});
+
+function weeklyParticipation() {
+  return {
+    scope: "contributor",
+    viewer: "owner",
+    contributor: "helper",
+    period: "weekly-2026-12-07",
+    summary: "",
+    stats: { changes: 0, reviews: 0 },
+    series: [2, 6].map((other, i) => ({
+      day: "2026-12-1" + (i + 1),
+      other,
+      merged: 0,
+      direct: 0,
+    })),
+    events: Array.from({ length: 8 }, (_, i) => ({
+      kind: "prCommit",
+      id: i < 5 ? "p13" : "p17",
+      author: "helper",
+      url: "/commit/" + i,
+      day: i < 2 ? "2026-12-11" : "2026-12-12",
+    })),
+    prs: [
+      {
+        id: "p13",
+        author: "owner",
+        state: "merged",
+        commits: [{ author: "someone-else" }],
+      },
+      { id: "p17", author: "owner", state: "draft" },
+    ],
+  } as unknown as Report;
+}
+test("contributor summary, chart and evidence count only the selected author's commits", () => {
+  const r = weeklyParticipation();
+  const a = contributions(r)!;
+  assert.equal(a.commits, 8);
+  assert.equal(a.prs, 2);
+  assert.deepEqual(
+    a.groups.map((g) => [g.id, g.entries.length]),
+    [
+      ["p13", 5],
+      ["p17", 3],
+    ],
+  );
+  assert.match(
+    reportSummary(r),
+    /@helper contributed 8 commits across 2 PRs.*5 commits on #13 \(merged\).*3 commits on #17 \(draft\)/,
+  );
+  assert.deepEqual(changes(r), []);
+  assert.deepEqual(
+    activityColumns(r).map((c) => [c.name, c.values]),
+    [["Commits on PRs", [2, 6]]],
+  );
+  const md = exportText(
+    r,
+    "# Weekly\n\nNo mainline changes in this period.\n\n0 imported records (0 PR openings and 0 first-parent commits)\n\n- [source](/commit/0)",
+  );
+  assert.match(md, /@helper contributed 8 commits/);
+  assert.ok(md.includes("[source](/commit/0)"));
+  assert.equal(contributions({ ...r, scope: "all" }), undefined);
+  assert.match(reportSummary({ ...r, events: [] }), /^No activity/);
+});
+test("a daily selection keeps the whole week's bars, without double counting reviews", () => {
+  const r = weeklyParticipation();
+  r.period = "daily-2026-12-12";
+  r.events = r.events.slice(2);
+  r.events.push({ ...r.events[0], kind: "review" });
+  r.stats.reviews = 1;
+  r.series[1].other++;
+  r.series.forEach((d, i) => {
+    d.prCommits = i ? 6 : 2;
+    d.reviews = i;
+  });
+  r.activitySummary =
+    "@helper contributed 6 commits and 1 review across 2 PRs.";
+  assert.equal(contributions(r)?.commits, 6);
+  assert.equal(contributions(r)?.prs, 2);
+  assert.equal(contributions(r)?.summary, r.activitySummary);
+  assert.deepEqual(
+    activityColumns(r).map((c) => c.values),
+    [
+      [2, 6],
+      [0, 1],
+    ],
+  );
+  assert.equal(exportText(r, "server evidence"), "server evidence");
 });
