@@ -2,7 +2,7 @@
 
 What changed this week, which project goals did it support, and what is still open? WhatShipped turns a public GitHub repository into a daily or weekly brief. A lead can follow one outcome to the pull requests and issues behind it. An engineer can switch to **My work** and copy a personal update.
 
-[Walk through a real merge](docs/engineering-walkthrough.md) · [Product decisions and feedback](#feedback-that-changed-the-design) · [Who did what](#how-the-design-changed-and-who-did-what)
+[Walk through a real merge](docs/engineering-walkthrough.md) · [Issue status](#issue-status) · [Product decisions and feedback](#feedback-that-changed-the-design) · [Who did what](#how-the-design-changed-and-who-did-what)
 
 ## Two workflows
 
@@ -31,7 +31,7 @@ The dashboard shows source records immediately. Selecting **Select contributor**
 
 The [collector](whatshipped/collector.py) reads each distinct remote tip, caches its history by SHA and time window, and excludes commits already represented by the default branch or PRs. Identical SHAs on multiple branches count once. When a PR opens, its commit evidence takes precedence. The PR opening and eventual merge are separate events. Commit dates use Git's committer timestamp in the project time zone. The report cannot see unpushed edits, recover a branch deleted between polls or equate every rewritten SHA after a force-push or rebase. An inaccessible tip or more than 1,000 commits on a single tip flags incomplete coverage.
 
-**Live check, Dec 13, 2026.** Pushing [c602a96](https://github.com/Alfred768/WhatShipped/commit/c602a969c8ba69d0f3761de9fbfe6a4c91b4aa74) to `feature/branch-report-history` before opening a PR changed the project's Dec 7–13 report from 43 to 44 events. Both versions had seven merged PRs. The [lifecycle test](tests/test_delivery.py) follows one commit from two branch names into a draft and through merge.
+**Live check, Dec 13, 2026.** Three saved versions of the Dec 7–13 team report showed 43 events without branch coverage, 44 with [c602a96](https://github.com/Alfred768/WhatShipped/commit/c602a969c8ba69d0f3761de9fbfe6a4c91b4aa74) and 45 after [cb61872](https://github.com/Alfred768/WhatShipped/commit/cb618723df255727f8b674dc4dcd6be33c181637). Both commits were on `feature/branch-report-history` before a PR opened. All three versions had seven merged PRs. The [lifecycle test](tests/test_delivery.py) follows one commit from two branch names into a draft and through merge.
 
 ## Find, revisit and share a report
 
@@ -121,6 +121,18 @@ The [Gitmore example](https://gitmore.io/example.html) informed the reading orde
 **OpenAI Codex** implemented the collector, FastAPI service, SQLite history, model integration, UI, tests and documentation with that direction. It also checked the running dashboard against the repository. **DeepSeek** is the runtime summarizer and can propose issue or milestone matches. The implementation keeps those proposals separate from accepted links. Neither the dashboard nor the Git commit author alone establishes how much of a change was written by a human.
 
 The first prototype used Progress and required a diff analysis step before a change could be summarized. The current version runs independently. The optional `check-deepseek.command` diagnostic uses selected patch functions on public PR #12 and sends sampled lines to the model only when explicitly run. A failure there cannot block reporting. [Third-party credits](THIRD_PARTY.md) describe the reuse boundaries.
+
+## Issue status
+
+Snapshot on December 13, 2026. The demo runs from `feature/branch-report-history`. The default branch ends at [PR #13](https://github.com/Alfred768/WhatShipped/pull/13). The [issue tracker](https://github.com/Alfred768/WhatShipped/issues) records closure separately from implementation and testing.
+
+| Status | Problem and evidence |
+| --- | --- |
+| Merged | [PR #13](https://github.com/Alfred768/WhatShipped/pull/13) addressed the [first six product observations](#feedback-that-changed-the-design), including stale offline reports and confusing week labels. |
+| Tested in draft PRs | [#17](https://github.com/Alfred768/WhatShipped/pull/17) covers participation, local milestones and warning scope. [#19](https://github.com/Alfred768/WhatShipped/pull/19) adds GitHub sign-in. Issues #14, #15, #16 and #18 remain open. [#20](https://github.com/Alfred768/WhatShipped/pull/20) adds contributor filtering and summaries for work on someone else's PR. |
+| Tested on the development branch | [Pre-PR commits](#work-before-a-pull-request) appear as work in progress. [Reporting scope, version history and sharing](#find-revisit-and-share-a-report) were checked separately from merge credit. Sharing tests use simulated accounts. |
+| Open design question | [How should we handle 4,000 branches?](docs/engineering-walkthrough.md#scaling-branch-collection) First imports and changes to the reporting window can trigger thousands of history reads. Prioritize this before onboarding a large repository. |
+| Future deployment | [Multiple teams](docs/engineering-walkthrough.md#scaling-to-multiple-teams) would need server-side permissions, shared ingestion and recovery from missed updates. |
 
 ## Feedback that changed the design
 
