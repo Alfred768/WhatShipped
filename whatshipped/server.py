@@ -32,8 +32,20 @@ class Vote(BaseModel):
 
 class Match(BaseModel):
     pr: int = Field(gt=0)
-    target: str = Field(pattern=r"^(?:#[1-9][0-9]{0,9}|[A-Za-z0-9_-]{1,32})$")
+    target: str = Field(
+        pattern=r"^(?:#[1-9][0-9]{0,9}|local:[1-9][0-9]*|[A-Za-z0-9_-]{1,32})$"
+    )
     version: int
+
+
+class SnapshotVersion(BaseModel):
+    version: int
+
+
+class LocalMilestone(SnapshotVersion):
+    name: str = Field(min_length=1, max_length=140)
+    criterion: str = Field(min_length=1, max_length=360)
+    evidence: list[str] = Field(default_factory=list, max_length=500)
 
 
 class Worker:
@@ -227,6 +239,32 @@ def create(start_sync=True):
     @app.post("/api/sync", status_code=202)
     def sync(repo: str = default, full: bool = False):
         return {"started": worker(repo).start(full)}
+
+    def edit_plan(repo, version, **options):
+        worker(repo)
+        try:
+            with closing(store.database()) as db:
+                return {"version": store.local_milestone(db, repo, version, **options)}
+        except LookupError:
+            raise HTTPException(
+                409, "The plan changed. Reopen the latest report."
+            ) from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    @app.post("/api/milestones")
+    def add_milestone(draft: LocalMilestone, repo: str = default):
+        return edit_plan(
+            repo,
+            draft.version,
+            name=draft.name,
+            criterion=draft.criterion,
+            evidence=draft.evidence,
+        )
+
+    @app.post("/api/milestones/{target}/remove")
+    def remove_milestone(target: str, ref: SnapshotVersion, repo: str = default):
+        return edit_plan(repo, ref.version, remove=target)
 
     @app.post("/api/match")
     def match(choice: Match, repo: str = default):

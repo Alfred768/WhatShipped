@@ -2,12 +2,28 @@
 
 What changed this week, which project goals did it support, and what is still open? WhatShipped turns a public GitHub repository into a daily or weekly brief. A lead can follow one outcome to the pull requests and issues behind it. An engineer can switch to **My work** and copy a personal update.
 
+[Walk through a real merge](docs/engineering-walkthrough.md) · [Product decisions and feedback](#feedback-that-changed-the-design) · [Who did what](#how-the-design-changed-and-who-did-what)
+
 ## Two workflows
 
 1. **Reports** — Pick a repository or use **Integration → Add Integration** to connect a public GitHub URL. Choose **All contributors** or **My work**. Weekly shows the whole date range. Daily opens its latest active day, or the last elapsed day of a quiet week. Click a chart date to select a specific day, including one with zero merges. Open **View Report** and click a PR number to inspect the GitHub sources. **Back** returns to the brief. **Share** copies or downloads the selected snapshot as Markdown.
 2. **Planned vs shipped** — Follow the project goal to a milestone, then to its merged and pending PRs. Check the issue status and follow the GitHub files or revision link. Confirm or reject a suggestion, unlink an incorrect reference, or link a PR manually. Undo and report history let you inspect earlier decisions. All edits stay local.
 
 A merge establishes that code reached the default branch. A release, a successful test run and a completed milestone each require additional evidence.
+
+## Whose work is this?
+
+A repository URL selects a public data source. The server reads the account from GitHub’s authenticated user endpoint at sync time. **My work** shows that login and the share of changes attributed to it during the selected period. The two views can match on a single-author project. They filter the same public repository and confer no team permissions. An account with no activity gets an empty personal report.
+
+A merge belongs to the PR author. Direct commits use the GitHub login, with unlinked Git display names excluded from personal totals. Reviews and commits to others’ PRs count as participation. A commit shared between PRs appears once in that activity. The personal AI brief covers mainline work. Participation is listed separately with links. A repository can contain work outside the imported window.
+
+## Where milestones come from
+
+GitHub milestones are repository records that can be assigned to issues and PRs. The app also loads a versioned plan from `objectives.json` or `docs/GOALS.json`. M1, M2 and M3 are [this project's own identifiers](objectives.json). Without a plan file, the repository description or name provides context. The importer does not infer a roadmap from the README.
+
+A PR can reference a milestone directly, inherit one from a linked issue, or carry an explicit `Goal: M1` line. DeepSeek can suggest a missing association to a known public target. Suggested links require confirmation.
+
+In **Planned vs shipped → Add milestone**, start from an open issue, an unassigned outcome or a blank form. Edit the name and define a testable acceptance criterion. Optionally attach the supporting changes, then save locally. An issue title provides a starting point only. The plan stays in the repository’s local history, outside GitHub and the model prompt. Local milestones are labeled in shared reports. Removing one keeps past snapshots. A later sync can still report work with no milestone.
 
 ## Run locally
 
@@ -25,7 +41,7 @@ The default repository is [Alfred768/WhatShipped](https://github.com/Alfred768/W
 
 ## An example you can check
 
-On Dec 12, 2026, the project snapshot for Dec 7–13 in New York contained 7 PR openings and 11 first-parent commits. Six of the commits were associated with merged PRs. That yields **18 imported records** and **11 mainline changes**. The six merges occurred on Friday, Dec 11, between 8:07 and 8:17 PM in New York. Monday had zero. This is a historical example. The live app computes every number again from GitHub.
+On Dec 12, 2026, WhatShipped reported on its own development. Before [PR #13](https://github.com/Alfred768/WhatShipped/pull/13) merged, the Dec 7–13 report showed **6 merges and 5 direct commits**. After sync it showed **7 merges and 5 direct commits**. Opening [draft #17](https://github.com/Alfred768/WhatShipped/pull/17) then added one open PR and left the merge count at seven. The [snapshot comparison](docs/engineering-walkthrough.md#what-changed-after-sync) explains how the counts were checked.
 
 [PR #2](https://github.com/Alfred768/WhatShipped/pull/2) collected revision-pinned evidence, [#4](https://github.com/Alfred768/WhatShipped/pull/4) grouped it into capabilities and [#8](https://github.com/Alfred768/WhatShipped/pull/8) made the evidence inspectable in the report. All three referenced the same [traceability milestone](https://github.com/Alfred768/WhatShipped/blob/8348fa63866e86e66a7f1db7478d8a463db33817/docs/GOALS.json). A manager can read that as one outcome and inspect all three sources. Work without an accepted milestone still appears.
 
@@ -54,6 +70,33 @@ On Dec 12, 2026, the project snapshot for Dec 7–13 in New York contained 7 PR 
 **OpenAI Codex** implemented the collector, FastAPI service, SQLite history, model integration, UI, tests and documentation with that direction. It also checked the running dashboard against the repository. **DeepSeek** is the runtime summarizer and can propose issue or milestone matches. The implementation keeps those proposals separate from accepted links. Neither the dashboard nor the Git commit author alone establishes how much of a change was written by a human.
 
 The first prototype used Progress and required a diff analysis step before a change could be summarized. The current version runs independently. The optional `check-deepseek.command` diagnostic uses selected patch functions on public PR #12 and sends sampled lines to the model only when explicitly run. A failure there cannot block reporting. [Third-party credits](THIRD_PARTY.md) describe the reuse boundaries.
+
+## Feedback that changed the design
+
+The project owner used WhatShipped to review this repository. The first six decisions shaped [PR #13](https://github.com/Alfred768/WhatShipped/pull/13).
+
+| Observation | Decision | Evidence |
+| --- | --- | --- |
+| A downloaded report missed later merges. | Sync GitHub through a running service and retain the previous report. | [First live version](https://github.com/Alfred768/WhatShipped/commit/63c3ac85234c2aa685bdfe79e8bdbb51dcc32b87) |
+| The week label looked like a single day of work. | Show the date range and let a reader select any day, including quiet days. | [Daily and weekly reports](https://github.com/Alfred768/WhatShipped/commit/dc02f40c0734774ed7e2c018b22262313a80488d) |
+| A lead had to read a long list to see what changed. | Put counts, a daily activity chart and a work breakdown above the details. | [Report](web/src/ReportPage.tsx) · [Charts](web/src/Activity.tsx) |
+| The Progress prototype made it hard to follow one repository from setup to a report. | Give WhatShipped its own FastAPI service, SQLite history and React workspace. | [Standalone app](https://github.com/Alfred768/WhatShipped/commit/f1bc9226f315cd3264f0bf711062b1be637ebf38) |
+| Requiring patch analysis made routine summaries depend on code extraction. | Summarize metadata first and link readers to the underlying changes for verification. | [Summary inputs and validation](whatshipped/delivery.py) |
+| Repository selection and report navigation were hard to find. | Use Gitmore as a reference for the sidebar, repository table and report dialog. | [Workspace redesign](https://github.com/Alfred768/WhatShipped/commit/abead6d11dbe8a23197cd8d3fa3426ae618973a2) |
+
+The next walkthrough and sync checks led to three issues. [PR #17](https://github.com/Alfred768/WhatShipped/pull/17) connects each observation to its implementation and regression tests.
+
+| Observation | Decision | Evidence |
+| --- | --- | --- |
+| Team and personal reports looked identical on one project. | Name the GitHub identity and separate participation from delivery. | [Issue #14](https://github.com/Alfred768/WhatShipped/issues/14) |
+| A second repository had no project plan. | Let the reader draft a milestone and choose supporting evidence. | [Issue #15](https://github.com/Alfred768/WhatShipped/issues/15) |
+| One invalid daily answer put a warning on a healthy weekly report. | Show the fallback warning only for the affected selection. | [Issue #16](https://github.com/Alfred768/WhatShipped/issues/16) |
+
+The regression suite uses isolated test data for multi-author and error cases. The walkthrough documents feedback from the project owner. A team pilot would be a separate validation step.
+
+## Scope and future work
+
+The demo focuses on **Reports** and **Planned vs shipped**. A hosted version would need per-user GitHub sign-in, organization and team permissions enforced on the server, and access checks before combining reports across teams. The [engineering walkthrough](docs/engineering-walkthrough.md#scaling-to-multiple-teams) outlines that design.
 
 ## Verification and limits
 

@@ -17,10 +17,9 @@ def commit_record(row):
         title=message.split("\n")[0][:180],
         message=message,
         at=row["commit"]["committer"]["date"],
-        author=clean(
-            (row.get("author") or {}).get("login") or row["commit"]["author"]["name"],
-            80,
-        ),
+        # Free-form Git display names can coincide with someone else's login.
+        author=(row.get("author") or {}).get("login") or "[unlinked]",
+        githubLinked=bool((row.get("author") or {}).get("login")),
         parents=[p["sha"] for p in row.get("parents", [])],
         url=row["html_url"],
     )
@@ -50,7 +49,7 @@ def details(api, row):
         title=clean(row["title"], 200),
         body=clean(row.get("body"), 1400),
         url=row["html_url"],
-        author=(row.get("user") or {}).get("login", "unknown"),
+        author=(row.get("user") or {}).get("login", "[unlinked]"),
         base=row["base"]["ref"],
         branch=row["head"]["ref"],
         head=row["head"]["sha"],
@@ -200,6 +199,7 @@ def collect(db, config, phase=lambda _: None, *, api=None, full=False):
                 and previous["head"] == row["head"]["sha"]
                 and previous["merged"] == row["merged_at"]
                 and previous["state"] == "merged"
+                and all("githubLinked" in c for c in previous["commits"])
             ):
                 prs.append(previous)
             else:

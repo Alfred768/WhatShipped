@@ -43,6 +43,8 @@ export type Goal = {
   id: string;
   name: string;
   criterion: string;
+  state: string;
+  direct: string[];
   source: string;
   merged: string[];
   pending: string[];
@@ -101,6 +103,7 @@ export type Report = {
   distribution: Record<string, number>;
   openIds: string[];
   planIds: string[];
+  teamChanges: number;
   importedCommits: {
     sha: string;
     at: string;
@@ -167,6 +170,7 @@ export type View =
         | "connected"
         | "imports"
         | "repos"
+        | "addMilestone"
         | "guide"
         | "history"
         | "sync"
@@ -210,6 +214,7 @@ export const labels: Record<string, string> = {
   merged: "Merged PR",
   direct: "Direct commit",
   branch: "Open work",
+  prCommit: "PR commit",
   opened: "Opened PR",
   closed: "Closed PR",
   review: "Review",

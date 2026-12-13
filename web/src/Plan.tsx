@@ -112,6 +112,17 @@ export function Plan({ r, open, vote }: { vote?: Vote } & Props) {
   );
   return (
     <div className="plan">
+      <div className="planTools">
+        <h2>Project milestones</h2>
+        {vote && (
+          <button
+            className="outlineBtn"
+            onClick={() => open({ kind: "addMilestone" })}
+          >
+            Add milestone
+          </button>
+        )}
+      </div>
       <section className="goalMap">
         <a
           className="goal"
@@ -121,7 +132,7 @@ export function Plan({ r, open, vote }: { vote?: Vote } & Props) {
         >
           <span className="micro">
             <Target size={15} />
-            Project goal
+            {r.goal.file === "GitHub" ? "Repository context" : "Project goal"}
           </span>
           <strong>{r.goal.objective}</strong>
           <span className="goalSource">
@@ -139,15 +150,25 @@ export function Plan({ r, open, vote }: { vote?: Vote } & Props) {
               <span className="between">
                 <span className="micro">
                   <Flag size={14} />
-                  {m.id} · Milestone
+                  {m.state === "local"
+                    ? "Local milestone"
+                    : m.id +
+                      " · " +
+                      (m.state === "document" ? "Project plan" : "GitHub")}
                 </span>
                 <ArrowUpRight size={16} />
               </span>
               <strong>{m.name}</strong>
               <span className="small">
                 {m.merged.length} merged · {m.pending.length} open
+                {m.direct?.length ? " · " + m.direct.length + " direct" : ""}
               </span>
               <span className="tags">
+                {(m.direct || []).map((id) => (
+                  <b key={id} className="pill neutral">
+                    {refLabel(id)}
+                  </b>
+                ))}
                 {m.merged.map((id) => (
                   <b key={id} className="pill purple">
                     {refLabel(id)}
@@ -158,8 +179,8 @@ export function Plan({ r, open, vote }: { vote?: Vote } & Props) {
           ))}
           {!r.milestones.length && (
             <p className="empty">
-              No GitHub milestones or project plan found. Issues are still
-              tracked below.
+              No milestones found. Add a local milestone from an issue or a
+              reported change, or keep tracking unplanned work.
             </p>
           )}
         </div>

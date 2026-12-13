@@ -263,6 +263,11 @@ function App() {
           {...{ view, open, r, status, tell, selectRepo, match }}
           back={trail.length > 1 ? back : undefined}
           vote={fixedView ? undefined : vote}
+          planChanged={(message) => {
+            open();
+            refresh();
+            tell(message);
+          }}
           showReport={(daily, brief) => {
             go("reports");
             setPeriod(daily ? dailyPeriod(r) : "");
