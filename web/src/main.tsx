@@ -8,7 +8,16 @@ import { Integrations } from "./Integrations";
 import { ReportPage } from "./ReportPage";
 import { Logo } from "./Logo";
 import { Workspace, Controls, type Page } from "./Workspace";
-import { api, dailyPeriod, type Status, type Report, type View } from "./data";
+import {
+  api,
+  dailyPeriod,
+  params,
+  selectedScope,
+  scopeParams,
+  type Status,
+  type Report,
+  type View,
+} from "./data";
 import "@fontsource-variable/inter";
 import { SignIn, SignOut } from "./SignIn";
 import "./styles.css";
@@ -74,23 +83,41 @@ function App({ accountId }: { accountId: number }) {
     const args = new URLSearchParams({
       repo: status.repo,
       version: String(version),
-      scope,
+      ...scopeParams(scope),
     });
     if (period) args.set("period", period);
     api<Report>("report?" + args)
-      .then((result) => {
-        if (!stop) {
-          setReport(result);
-          fail("");
+      .then(async (result) => {
+        if (stop) return;
+        fail("");
+        const generate = result.needsBrief && status.configured;
+        setReport({ ...result, needsBrief: generate });
+        if (!generate) return;
+        try {
+          const complete = await api<Report>("report?" + params(result), {});
+          if (!stop) setReport(complete);
+        } catch {
+          if (!stop)
+            setReport({
+              ...result,
+              needsBrief: false,
+              alerts: ["Contributor summary unavailable"],
+            });
         }
       })
       .catch((e) => {
-        if (!stop) fail(String(e));
+        if (!stop) {
+          fail(String(e));
+          if (scope.startsWith("@")) {
+            tell("Contributor unavailable. Returning to all contributors.");
+            setScope("all");
+          }
+        }
       });
     return () => {
       stop = true;
     };
-  }, [version, scope, period, repo, status?.repo, tick]);
+  }, [version, scope, period, repo, status?.repo, status?.configured, tick]);
   useEffect(() => {
     if (notice) {
       const t = setTimeout(() => tell(""), 3000);
@@ -189,7 +216,10 @@ function App({ accountId }: { accountId: number }) {
     );
 
   const fixedView =
-    !!fixed || r.version !== status.version || saving || r.scope !== scope;
+    !!fixed ||
+    r.version !== status.version ||
+    saving ||
+    selectedScope(r) !== scope;
   return (
     <>
       <Workspace {...{ page, go, open, r, status, setScope }} onSync={sync}>

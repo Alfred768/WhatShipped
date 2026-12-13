@@ -178,9 +178,51 @@ def write_brief(db, model, r, key, batch, items):
     return model.infer(db, PROMPT + hints, data, validate)
 
 
+def raw_groups(changes):
+    return [
+        dict(title=e["title"], detail="", category="Other", ids=[e["id"]], raw=True)
+        for e in changes
+    ]
+
+
+def summarize(db, model, r, key, chosen, scope):
+    """Only the selected mainline changes may become evidence for this brief."""
+    items = {x["id"]: x for x in r["prs"] + r["mainline"]}
+    groups = []
+    summaries = []
+    receipts = []
+    alerts = []
+    for i in range(0, len(chosen), 14):
+        batch = chosen[i : i + 14]
+        try:
+            result = write_brief(db, model, r, key, batch, items)
+            summaries.append(result["summary"])
+            groups.extend(result["groups"])
+            receipts.append(dict(model.latest, period=key, scope=scope))
+            if scope == "all" and key.startswith("weekly"):
+                r["suggestions"].update(result["suggestions"])
+        except (
+            RuntimeError,
+            ValueError,
+            LookupError,
+            TypeError,
+            AttributeError,
+        ):
+            warning = model.last_error or (
+                "DeepSeek key missing"
+                if not model.key
+                else "AI output unavailable or invalid"
+            )
+            if warning not in alerts:
+                alerts.append(warning)
+            groups.extend(raw_groups(batch))
+    return dict(
+        groups=groups, summary=" ".join(summaries), receipts=receipts, alerts=alerts
+    )
+
+
 def briefs(db, model, r, phase):
     r.update(briefs={}, suggestions={}, receipts=[], alerts=[])
-    items = {x["id"]: x for x in r["prs"] + r["mainline"]}
     sets = windows(r["events"])
     for scope in ("all", "mine"):
         for key in sorted(sets, reverse=True):
@@ -194,52 +236,15 @@ def briefs(db, model, r, phase):
                 r["briefs"][scope + key] = r["briefs"]["all" + key]
                 continue
             phase("Summarizing " + key.replace("-", " ", 1))
-            groups = []
-            summaries = []
-            receipts = []
-            alerts = []
-            for i in range(0, len(chosen), 14):
-                batch = chosen[i : i + 14]
-                try:
-                    result = write_brief(db, model, r, key, batch, items)
-                    summaries.append(result["summary"])
-                    groups.extend(result["groups"])
-                    receipts.append(len(r["receipts"]))
-                    r["receipts"].append(dict(model.latest, period=key, scope=scope))
-                    if scope == "all" and key.startswith("weekly"):
-                        r["suggestions"].update(result["suggestions"])
-                except (
-                    RuntimeError,
-                    ValueError,
-                    LookupError,
-                    TypeError,
-                    AttributeError,
-                ):
-                    warning = model.last_error or (
-                        "DeepSeek key missing"
-                        if not model.key
-                        else "AI output unavailable or invalid"
-                    )
-                    if warning not in alerts:
-                        alerts.append(warning)
-                    if warning not in r["alerts"]:
-                        r["alerts"].append(warning)
-                    groups.extend(
-                        dict(
-                            title=e["title"],
-                            detail="",
-                            category="Other",
-                            ids=[e["id"]],
-                            raw=True,
-                        )
-                        for e in batch
-                    )
-            r["briefs"][scope + key] = dict(
-                groups=groups,
-                summary=" ".join(summaries),
-                receipts=receipts,
-                alerts=alerts,
-            )
+            brief = summarize(db, model, r, key, chosen, scope)
+            for alert in brief["alerts"]:
+                if alert not in r["alerts"]:
+                    r["alerts"].append(alert)
+            # Keep the snapshot's existing receipt index format.
+            start = len(r["receipts"])
+            r["receipts"].extend(brief["receipts"])
+            brief["receipts"] = list(range(start, len(r["receipts"])))
+            r["briefs"][scope + key] = brief
 
 
 def sync(

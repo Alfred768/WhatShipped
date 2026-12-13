@@ -79,9 +79,19 @@ export type Integration = {
   prs: number;
   commits: number;
 };
+export type Contributor = {
+  login: string;
+  changes: number;
+  reviews: number;
+  commits: number;
+  opened: number;
+};
 export type Report = {
   repo: string;
   viewer: string;
+  contributor: string | null;
+  contributors: Contributor[];
+  needsBrief: boolean;
   branch: string;
   scope: string;
   version: number;
@@ -235,12 +245,18 @@ export const refLabel = (id: string) =>
   id.startsWith("p") ? "#" + id.slice(1) : id.slice(1, 8);
 export const changes = (r: Report) =>
   r.events.filter((e) => ["merged", "direct"].includes(e.kind));
+export const selectedScope = (r: Report) =>
+  r.contributor ? "@" + r.contributor : r.scope;
+export const scopeParams = (choice: string): Record<string, string> =>
+  choice.startsWith("@")
+    ? { scope: "contributor", contributor: choice.slice(1) }
+    : { scope: choice };
 export const params = (r: Report) =>
   new URLSearchParams({
     repo: r.repo,
     version: String(r.version),
     period: r.period,
-    scope: r.scope,
+    ...scopeParams(selectedScope(r)),
   }).toString();
 let accountId: number | null = null;
 export function bindAccount(id: number | null) {

@@ -73,3 +73,19 @@ test("Daily opens the latest active day in the displayed week, including open wo
   });
   assert.equal(dailyPeriod({ series }), "daily-2026-12-13");
 });
+
+test("contributor export keeps the selected handle separate from the viewer", () => {
+  const r = {
+    repo: "abc/def",
+    period: "weekly-2026-12-07",
+    scope: "contributor",
+    contributor: "helper[bot]",
+    viewer: "alice",
+    version: 29,
+  } as Report;
+  const query = new URLSearchParams(params(r));
+  assert.equal(query.get("contributor"), "helper[bot]");
+  assert.equal(query.get("scope"), "contributor");
+  assert.equal(query.has("viewer"), false);
+  assert.equal(query.get("version"), "29");
+});

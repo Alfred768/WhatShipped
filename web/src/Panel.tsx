@@ -289,6 +289,7 @@ function Share({ r, tell }: Props) {
   useEffect(() => {
     const controller = new AbortController();
     set("");
+    if (r.needsBrief) return;
     fetch(url, { headers: identityHeaders(), signal: controller.signal })
       .then((res) => (res.ok ? res.text() : Promise.reject()))
       .then((text) => {
@@ -298,7 +299,7 @@ function Share({ r, tell }: Props) {
         if (!controller.signal.aborted) tell("Could not export the report.");
       });
     return () => controller.abort();
-  }, [url]);
+  }, [url, r.needsBrief]);
   return (
     <>
       <div className="buttons">
@@ -315,7 +316,7 @@ function Share({ r, tell }: Props) {
           }}
         >
           <Copy />
-          Copy report
+          {r.needsBrief ? "Preparing report…" : "Copy report"}
         </Button>
         <a
           className="outlineBtn"
@@ -325,7 +326,11 @@ function Share({ r, tell }: Props) {
               : undefined
           }
           aria-disabled={!md}
-          download={r.repo.split("/")[1] + "-" + r.period + ".md"}
+          download={
+            [r.repo.split("/")[1], r.contributor, r.period]
+              .filter(Boolean)
+              .join("-") + ".md"
+          }
         >
           <Download size={16} />
           Download .md
@@ -406,7 +411,11 @@ export function Panel(props: Props) {
           ) : (
             <>
               {r.repo} · {r.span}
-              {r.scope === "mine" ? " · @" + r.viewer : ""}
+              {r.contributor
+                ? " · @" + r.contributor
+                : r.scope === "mine"
+                  ? " · @" + r.viewer
+                  : ""}
             </>
           )}
         </DialogDescription>
@@ -738,8 +747,9 @@ export function Panel(props: Props) {
                 GitHub login {r.viewer || "(not signed in)"} for PR authorship,
                 direct commits, PR commits and reviews. Reviews and
                 contributions to other people's PRs do not count as your merges.
-                Scope filters public activity. It does not grant manager
-                permissions.
+                Use Contributor to search GitHub handles in the imported
+                snapshot. Selecting one filters public activity and keeps your
+                signed-in account and permissions unchanged.
               </p>
               <h4>How counts work</h4>
               <p>

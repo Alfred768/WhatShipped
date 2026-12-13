@@ -4,7 +4,8 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from statistics import median
 
-from .delivery import local, monday, work
+from . import store
+from .delivery import local, monday, raw_groups, summarize, work
 from .periods import calendar, span
 
 
@@ -33,37 +34,96 @@ def outcomes(groups, milestones):
     return sorted(result.values(), key=lambda row: not bool(row["milestone"]))
 
 
-def personal_events(r):
-    """PR commits are participation even when somebody else opened the PR.
-
-    Count a SHA once, on its own date. A review or PR commit must never
-    become a delivery or enter the mainline summarization prompt.
-    """
-    viewer = r["viewer"]
-    activity = [
-        e for e in r["events"] if e["author"] == viewer and e["kind"] != "branch"
-    ]
+def participation(r):
+    """Map shared PR commits once per SHA. Reviews never transfer PR ownership."""
     seen = {c["sha"] for c in r["mainline"] if c["direct"]}
     for p in r["prs"]:
         for c in p["commits"]:
-            if c["author"] != viewer or c["sha"] in seen or c["at"] > r["asOf"]:
+            if c["sha"] in seen or c["at"] > r["asOf"]:
                 continue
             seen.add(c["sha"])
-            activity.append(
-                {
-                    "day": str(local(c["at"], r["zone"])),
-                    "id": p["id"],
-                    "kind": "prCommit",
-                    "title": f"#{p['number']} · {c['title']}",
-                    "author": viewer,
-                    "url": c["url"],
-                    "at": c["at"],
-                }
+            yield dict(
+                day=str(local(c["at"], r["zone"])),
+                id=p["id"],
+                kind="prCommit",
+                title=f"#{p['number']} · {c['title']}",
+                author=c["author"],
+                url=c["url"],
+                at=c["at"],
             )
-    return sorted(activity, key=lambda e: e["at"], reverse=True)
 
 
-def project(r, period=None, scope="all"):
+def roster(r, commits, included):
+    """Keep the same choices on quiet days. Counts follow the selected period."""
+    names = {p["author"] for p in r["prs"]}
+    names.update(c["author"] for c in r["mainline"])
+    counts = defaultdict(Counter)
+    for e in r["events"] + commits:
+        login = e["author"]
+        names.add(login)
+        if included(e["at"]):
+            counts[login][e["kind"]] += 1
+    rows = []
+    for name in names:
+        if not name or name == "[unlinked]":
+            continue
+        c = counts[name]
+        rows.append(
+            dict(
+                login=name,
+                changes=c["merged"] + c["direct"],
+                reviews=c["review"],
+                commits=c["prCommit"],
+                opened=c["opened"],
+            )
+        )
+    return sorted(
+        rows,
+        key=lambda x: (
+            -x["changes"],
+            -x["reviews"],
+            -x["commits"],
+            -x["opened"],
+            x["login"].casefold(),
+        ),
+    )
+
+
+def selected_brief(r, period, scope, contributor, changes, total, db, model):
+    # Reuse a snapshot brief only for exactly the same evidence set. Filtering
+    # group IDs on a mixed-author summary would preserve another person's prose.
+    if scope == "contributor":
+        if contributor == r["viewer"]:
+            scope = "mine"
+        elif len(changes) == total:
+            scope = "all"
+    if scope != "contributor" or not changes:
+        brief = r["briefs"].get(
+            scope + period, dict(summary="", groups=[], receipts=[])
+        )
+        return {
+            **brief,
+            "receipts": [r["receipts"][i] for i in brief["receipts"]],
+        }, False
+
+    # Snapshot IDs are unique inside this account's database. GET and export
+    # never call a provider. Only an explicit selection may populate the cache.
+    key = f"contributor/{r['version']}/{period}/{contributor}"
+    cached = store.get(db, key) if db is not None else None
+    if cached:
+        return cached, False
+    if model is None:
+        return dict(
+            summary="", groups=raw_groups(changes), receipts=[], alerts=[]
+        ), True
+    result = summarize(db, model, r, period, changes, scope)
+    if not result["alerts"]:
+        with db:
+            store.put(db, key, result)
+    return result, False
+
+
+def project(r, period=None, scope="all", contributor=None, *, db=None, model=None):
     zone = r["zone"]
     today = local(r["asOf"], zone)
     period = period or "weekly-" + monday(today)
@@ -75,7 +135,11 @@ def project(r, period=None, scope="all"):
     ):
         raise ValueError("Select an imported date and start weeks on Monday.")
     if scope == "mine" and not r["viewer"]:
-        raise ValueError("Sign in to GitHub CLI to use My work.")
+        raise ValueError("Sign in with GitHub to use My work.")
+    if scope not in ("all", "mine", "contributor") or (scope == "contributor") != (
+        contributor is not None
+    ):
+        raise ValueError("Invalid contributor scope")
     cutoff = min(today, end)
 
     def day(at):
@@ -84,10 +148,25 @@ def project(r, period=None, scope="all"):
     def included(at):
         return at and start <= day(at) <= cutoff
 
-    def visible(author):
-        return scope == "all" or author == r["viewer"]
+    participation_events = list(participation(r))
+    contributors = roster(r, participation_events, included)
+    if scope == "contributor" and contributor not in {
+        row["login"] for row in contributors
+    }:
+        raise ValueError("Unknown contributor")
+    subject = r["viewer"] if scope == "mine" else contributor
 
-    activity = personal_events(r) if scope == "mine" else r["events"]
+    def visible(author):
+        return subject is None or author == subject
+
+    activity = r["events"]
+    if subject:
+        activity = [
+            e
+            for e in activity + participation_events
+            if visible(e["author"]) and e["kind"] != "branch"
+        ]
+        activity.sort(key=lambda e: e["at"], reverse=True)
     events = [e for e in activity if included(e["at"])]
     changes = work(events)
     # PR openings and commit objects are separate import records. Never add
@@ -98,7 +177,10 @@ def project(r, period=None, scope="all"):
         for c in r["mainline"]
         if included(c["at"]) and visible(c["author"])
     ]
-    brief = r["briefs"].get(scope + period, dict(summary="", groups=[], receipts=[]))
+    total = sum(included(e["at"]) for e in work(r["events"]))
+    brief, needs_brief = selected_brief(
+        r, period, scope, contributor, changes, total, db, model
+    )
     prs = []
     author_prs = set()
     for p in r["prs"]:
@@ -182,8 +264,8 @@ def project(r, period=None, scope="all"):
         if not matching and (
             closed
             and not included(i["closed"])
-            or scope == "mine"
-            and r["viewer"] not in i["assignees"]
+            or subject is not None
+            and subject not in i["assignees"]
         ):
             continue
         landed = any(p in merged for p in matching)
@@ -257,6 +339,9 @@ def project(r, period=None, scope="all"):
         period=period,
         span=span(period),
         scope=scope,
+        contributor=contributor,
+        contributors=contributors,
+        needsBrief=needs_brief,
         asOf=r["asOf"],
         goal=r["goal"],
         milestones=milestones,
@@ -268,9 +353,7 @@ def project(r, period=None, scope="all"):
         groups=groups,
         distribution=labels,
         stats=stats,
-        teamChanges=sum(included(e["at"]) for e in work(r["events"]))
-        if scope == "mine"
-        else len(changes),
+        teamChanges=total,
         importedCommits=commits,
         categoryIds=by_category,
         outcomes=outcomes(groups, milestones),
@@ -281,7 +364,7 @@ def project(r, period=None, scope="all"):
         alerts=brief.get(
             "alerts", r["alerts"] if any(g.get("raw") for g in groups) else []
         ),
-        receipts=[r["receipts"][i] for i in brief["receipts"]],
+        receipts=brief["receipts"],
         sync=dict(
             calls=r["calls"],
             tokens=r["tokens"],
@@ -309,6 +392,8 @@ def plain(value):
 def markdown(view):
     stats = view["stats"]
     scope = view["viewer"] if view["scope"] == "mine" else "All contributors"
+    if view["scope"] == "contributor":
+        scope = "Contributor · @" + plain(view["contributor"])
 
     def count(n, noun):
         return f"{n} {noun}" + ("" if n == 1 else "s")

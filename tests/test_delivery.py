@@ -244,6 +244,10 @@ def test_review_persists_and_recomputes_both_views(client, source):
     merged = client.get("/api/report?period=daily-2026-12-11").json()
     assert set(merged["outcomes"][0]["ids"]) == {"p2", "p4"}
     assert "2 merged PRs" in client.get("/api/export").text
+    bob = client.get("/api/report?scope=contributor&contributor=bob").json()
+    assert bob["milestones"][0]["merged"] == ["p4"]
+    assert bob["outcomes"][0]["ids"] == ["p4"]
+    assert bob["outcomes"][0]["milestone"] == "GH-1"
     assert vote(merged["version"], "reject").status_code == 200
     replay = reports.project(delivery.sync(db, model=Model()))
     assert replay["stats"] == orig["stats"]
@@ -529,3 +533,128 @@ def test_repo_with_no_plan_keeps_optional_local_goals_unlinked(source):
     assert len(report["milestones"]) == 1
     assert not report["milestones"][0]["merged"]
     assert all(not g["milestone"] for g in report["outcomes"])
+
+
+def test_contributor_report_uses_only_selected_evidence_and_caches(client, monkeypatch):
+    class ScopedModel(Model):
+        def infer(self, db, prompt, source, validate):
+            assert [x["title"] for x in source["changes"]] == ["Change 4"]
+            result = super().infer(db, prompt, source, validate)
+            result["summary"] = "One scoped update."
+            return result
+
+    model = ScopedModel()
+    monkeypatch.setattr(server, "DeepSeek", lambda: model)
+    team = client.get("/api/report").json()
+    assert [(m["login"], m["changes"]) for m in team["contributors"]] == [
+        ("alice", 2),
+        ("bob", 1),
+    ]
+    args = dict(
+        scope="contributor",
+        contributor="bob",
+        period=team["period"],
+        version=team["version"],
+    )
+    row = client.get("/api/report", params=args).json()
+    assert row["viewer"] == "alice" and row["contributor"] == "bob"
+    assert row["stats"]["changes"] == 1 and row["teamChanges"] == 3
+    assert row["stats"]["open"] == row["stats"]["reviews"] == 0
+    assert row["issues"] == [] and row["milestones"][0]["merged"] == []
+    assert row["planIds"] == ["p4"] and row["openIds"] == []
+    assert sum(d["merged"] for d in row["series"]) == 1
+    assert {e["author"] for e in row["events"]} == {"bob"}
+    assert row["needsBrief"] and not row["summary"] and not row["receipts"]
+    assert row["groups"][0]["raw"] and row["groups"][0]["ids"] == ["p4"]
+    assert "The team" not in client.get("/api/export", params=args).text
+    assert model.calls == 0
+    assert client.post("/api/report", params=args).status_code == 403
+    for _ in range(2):
+        report = client.post("/api/report", params=args, headers=HEADERS).json()
+        assert not report["needsBrief"] and report["summary"] == "One scoped update."
+        assert report["receipts"][0]["scope"] == "contributor"
+        assert report["outcomes"][0]["ids"] == ["p4"]
+    md = client.get("/api/export", params=args).text
+    assert "@bob" in md and "One scoped update." in md
+    assert "Change 2" not in md and "alice" not in md and "/pull/4" in md
+    assert model.calls == 1 and client.get("/api/report").json() == team
+    mine = client.get("/api/report?scope=mine").json()
+    assert mine["viewer"] == "alice" and mine["stats"]["changes"] == 2
+    assert mine["contributors"] == row["contributors"]
+    assert client.get(
+        "/api/report", params={**args, "period": "daily-2026-12-11"}
+    ).json()["needsBrief"]
+    quiet = client.get(
+        "/api/report", params={**args, "period": "daily-2026-12-12"}
+    ).json()
+    assert quiet["contributor"] == "bob" and quiet["stats"]["changes"] == 0
+    assert not quiet["needsBrief"] and not quiet["groups"]
+    assert all(not x["changes"] for x in quiet["contributors"])
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "scope=mine&contributor=bob",
+        "scope=all&contributor=bob",
+        "scope=contributor",
+        "scope=contributor&contributor=nobody",
+        "scope=contributor&contributor=%5Bunlinked%5D",
+    ],
+)
+def test_contributor_filter_rejects_mixed_or_unknown_scopes(client, query):
+    for endpoint in ("report", "export"):
+        assert client.get("/api/" + endpoint + "?" + query).status_code == 422
+
+
+def test_review_only_member_and_bot_cannot_inherit_delivery_or_ai(source):
+    fake, db = source
+    pages = fake.pages
+
+    def participants(route, **kw):
+        if route == "/pulls/4/reviews":
+            return [{**pages(route, **kw)[0], "user": {"login": "casey"}}]
+        if route == "/pulls/4/commits":
+            return [
+                dict(
+                    sha="other",
+                    author={"login": "helper[bot]"},
+                    parents=[],
+                    html_url="https://example.com/other",
+                    commit={
+                        "message": "Update dependencies",
+                        "committer": {"date": END},
+                    },
+                )
+            ]
+        return pages(route, **kw)
+
+    fake.pages = participants
+    snapshot = delivery.sync(db, model=Model())
+    model = Model()
+    for login, kind in [("casey", "review"), ("helper[bot]", "prCommit")]:
+        row = reports.project(
+            snapshot, scope="contributor", contributor=login, db=db, model=model
+        )
+        assert [e["kind"] for e in row["events"]] == [kind]
+        assert row["prs"][0]["number"] == 4 and row["planIds"] == []
+        assert not row["stats"]["changes"] and not row["summary"]
+        assert not row["needsBrief"] and not row["receipts"]
+    assert model.calls == 0
+
+
+def test_contributor_ai_failure_keeps_sources_and_can_retry(source):
+    _, db = source
+    snapshot = delivery.sync(db, model=Model())
+    model = Model()
+    model.invalid = True
+
+    def load():
+        return reports.project(
+            snapshot, scope="contributor", contributor="bob", db=db, model=model
+        )
+
+    row = load()
+    assert not row["summary"] and row["alerts"] and row["groups"][0]["raw"]
+    model.invalid = False
+    assert load()["summary"] and model.calls == 2

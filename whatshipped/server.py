@@ -3,10 +3,10 @@
 import asyncio
 import logging
 import os
+import socket
 import threading
 import time
-import socket
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager, closing, nullcontext
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
@@ -28,6 +28,7 @@ from .source import GitHub, clean, utc
 
 WEB = store.ROOT / "web" / "dist" / "signed-in"
 INTERVAL = 15 * 60
+Scope = Literal["all", "mine", "contributor"]
 
 
 class Vote(BaseModel):
@@ -59,6 +60,7 @@ class Worker:
     def __init__(self, cfg):
         self.cfg = cfg
         self.guard = threading.Lock()
+        self.brief_lock = threading.Lock()
         self.phase = "Idle"
         self.error = None
         self.next = time.monotonic() + INTERVAL
@@ -264,33 +266,47 @@ def create(start_sync=True, *, port=8787):
         )
 
     @app.get("/api/report")
+    @app.post("/api/report")
     def report(
         request: Request,
         repo: str = default,
         period: str | None = None,
-        scope: Literal["all", "mine"] = "all",
+        scope: Scope = "all",
         version: int | None = None,
+        contributor: str | None = None,
     ):
         account = request.state.account
-        worker(account, repo)
+        w = worker(account, repo)
+        generate = request.method == "POST"
+        if generate and (scope != "contributor" or not version or not period):
+            raise HTTPException(422, "Select a contributor, snapshot and period.")
         with closing(store.database(account.home)) as db:
             r = store.snapshot(db, repo, version)
-        if not r:
-            raise HTTPException(404, "Snapshot unavailable")
-        try:
-            return project(r, period, scope)
-        except (ValueError, OverflowError):
-            raise HTTPException(422, "This scope or date is unavailable.") from None
+            if not r:
+                raise HTTPException(404, "Snapshot unavailable")
+            try:
+                with w.brief_lock if generate else nullcontext():
+                    return project(
+                        r,
+                        period,
+                        scope,
+                        contributor,
+                        db=db,
+                        model=DeepSeek() if generate else None,
+                    )
+            except (ValueError, OverflowError):
+                raise HTTPException(422, "This scope or date is unavailable.") from None
 
     @app.get("/api/export", response_class=PlainTextResponse)
     def export(
         request: Request,
         repo: str = default,
         period: str | None = None,
-        scope: Literal["all", "mine"] = "all",
+        scope: Scope = "all",
         version: int | None = None,
+        contributor: str | None = None,
     ):
-        return markdown(report(request, repo, period, scope, version))
+        return markdown(report(request, repo, period, scope, version, contributor))
 
     @app.post("/api/sync", status_code=202)
     def sync(request: Request, repo: str = default, full: bool = False):

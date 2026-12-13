@@ -6,16 +6,20 @@ What changed this week, which project goals did it support, and what is still op
 
 ## Two workflows
 
-1. **Reports** — Pick a repository or use **Integration → Add Integration** to connect a public GitHub URL. Choose **All contributors** or **My work**. Weekly shows the whole date range. Daily opens its latest active day, or the last elapsed day of a quiet week. Click a chart date to select a specific day, including one with zero merges. Open **View Report** and click a PR number to inspect the GitHub sources. **Back** returns to the brief. **Share** copies or downloads the selected snapshot as Markdown.
+1. **Reports** — Pick a repository or use **Integration → Add Integration** to connect a public GitHub URL. Choose **All contributors**, **My work** or search for a GitHub login under **Contributor**. Weekly shows the whole date range. Daily opens its latest active day, or the last elapsed day of a quiet week. Click a chart date to select a specific day, including one with zero merges. Open **View Report** and click a PR number to inspect the GitHub sources. **Back** returns to the brief. **Share** copies or downloads the selected snapshot as Markdown.
 2. **Planned vs shipped** — Follow the project goal to a milestone, then to its merged and pending PRs. Check the issue status and follow the GitHub files or revision link. Confirm or reject a suggestion, unlink an incorrect reference, or link a PR manually. Undo and report history let you inspect earlier decisions. All edits stay local.
 
 A merge establishes that code reached the default branch. A release, a successful test run and a completed milestone each require additional evidence.
 
 ## Whose work is this?
 
-A repository URL selects a public data source. Sign in through GitHub in the browser. WhatShipped verifies the account with GitHub’s authenticated user endpoint and checks it again at sync time. Pasting a repository URL cannot change that identity. **My work** shows that login and the share of changes attributed to it during the selected period. The two views can match on a single-author project. They filter the same public repository and confer no team permissions. An account with no activity gets an empty personal report.
+A repository URL selects a public data source. Sign in through GitHub in the browser. WhatShipped verifies the account with GitHub’s authenticated user endpoint and checks it again at sync time. Pasting a repository URL cannot change that identity. **My work** shows that login and the share of changes attributed to it during the selected period. The views can match on a single-author project. They filter the same public repository and confer no team permissions. An account with no activity gets an empty personal report.
 
 A merge belongs to the PR author. Direct commits use the GitHub login, with unlinked Git display names excluded from personal totals. Reviews and commits to others’ PRs count as participation. A commit shared between PRs appears once in that activity. The personal AI brief covers mainline work. Participation is listed separately with links. A repository can contain work outside the imported window.
+
+**Contributor** searches linked authors and reviewers from the current repository snapshot. Counts reflect the selected day or week. Pick a handle to filter changes, reviews, activity charts, milestone evidence and Markdown exports. The account menu continues to show the signed-in user. Switching repositories clears the selection.
+
+When a contributor owns only part of the work, the dashboard shows the source records first and requests a separate DeepSeek brief for those changes. A successful result is cached per account, snapshot, period and contributor. Reading or exporting a report never triggers inference. An empty selection produces no AI claims.
 
 ## Where milestones come from
 
@@ -38,7 +42,7 @@ Put `DEEPSEEK_API_KEY` and optionally `MODEL_ID` in a local `.env` at the projec
 1. Open the address printed at startup. The default is [port 8787](http://127.0.0.1:8787/reports). If an earlier process already occupies it, the launcher tries [port 8788](http://127.0.0.1:8788/reports). Keep the terminal open. The first run installs dependencies and builds the UI.
 2. On a new installation, sign in to GitHub in the same browser first. Return to WhatShipped and choose **Set up GitHub sign-in**. If GitHub shows **Confirm access**, verify your account on GitHub. Review and create the private GitHub App. This one-time [manifest registration](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) requests no additional permissions or webhooks. The server keeps the client ID and secret in a local owner-only file under the ignored runtime directory.
 3. Choose **Sign in with GitHub** or continue directly from registration. Confirm the account on GitHub. The browser returns to the dashboard after authorization. Open **Integration → Add Integration** to select one of your 100 most recently pushed public repositories or enter another public URL.
-4. Switch between **All contributors** and **My work**. To switch accounts, use **Sign out** in the account menu and sign in again. Each account gets separate SQLite storage for connected repositories, report history, model cache and review decisions. A fresh account starts with the public WhatShipped example.
+4. Choose **All contributors**, **My work** or **Contributor** in the report filters. To switch accounts, use **Sign out** in the account menu and sign in again. Each account gets separate SQLite storage for connected repositories, report history, model cache and review decisions. A fresh account starts with the public WhatShipped example.
 
 Each setup or sign-in request lasts ten minutes. If GitHub shows an invalid manifest or a blank app form before creation, return to the local dashboard and start setup again. Reloading GitHub's registration URL loses the form data. If you already created the app, check its settings before creating another.
 

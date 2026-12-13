@@ -29,6 +29,7 @@ const Distribution = lazy(() =>
 type Open = (v: View) => void;
 
 export function summary(r: Report) {
+  if (r.needsBrief) return "Summarizing @" + r.contributor + "’s changes…";
   if (r.summary) return r.summary;
   if (r.stats.changes)
     return "The original GitHub entries for this period are listed below.";
@@ -131,7 +132,7 @@ export function ReportPage({
             </button>
           </div>
         </div>
-        <p>{summary(r)}</p>
+        <p aria-live="polite">{summary(r)}</p>
         <div className="summaryMeta">
           {stats.imported > 0 ? (
             <button onClick={() => open({ kind: "imports" })}>
