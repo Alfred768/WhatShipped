@@ -19,7 +19,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import delivery, store
+from . import delivery, edition, store
 from .auth import Account, GitHubLogin
 from .model import DeepSeek
 from .reports import markdown, project
@@ -44,6 +44,10 @@ class Match(BaseModel):
         pattern=r"^(?:#[1-9][0-9]{0,9}|local:[1-9][0-9]*|[A-Za-z0-9_-]{1,32})$"
     )
     version: int
+
+
+class ReportFeedback(BaseModel):
+    useful: bool | None
 
 
 class SnapshotVersion(BaseModel):
@@ -274,12 +278,13 @@ def create(start_sync=True, *, port=8787):
         scope: Scope = "all",
         version: int | None = None,
         contributor: str | None = None,
+        editorial: bool = False,
     ):
         account = request.state.account
         w = worker(account, repo)
         generate = request.method == "POST"
         if generate and (
-            scope not in ("contributor", "mine") or not version or not period
+            (scope == "all" and not editorial) or not version or not period
         ):
             raise HTTPException(422, "Select a contributor, snapshot and period.")
         with closing(store.database(account.home)) as db:
@@ -288,16 +293,48 @@ def create(start_sync=True, *, port=8787):
                 raise HTTPException(404, "Snapshot unavailable")
             try:
                 with w.brief_lock if generate else nullcontext():
+                    model = DeepSeek() if generate else None
                     return project(
                         r,
                         period,
                         scope,
                         contributor,
                         db=db,
-                        model=DeepSeek() if generate else None,
+                        model=model,
+                        editor=model if editorial else None,
                     )
             except (ValueError, OverflowError):
                 raise HTTPException(422, "This scope or date is unavailable.") from None
+
+    @app.post("/api/report/feedback")
+    def feedback(
+        request: Request,
+        decision: ReportFeedback,
+        repo: str,
+        version: int,
+        period: str,
+        scope: Scope,
+        contributor: str | None = None,
+    ):
+        account = request.state.account
+        worker(account, repo)
+        if version <= 0:
+            raise HTTPException(422, "Select a saved report.")
+        with closing(store.database(account.home)) as db:
+            snapshot = store.snapshot(db, repo, version)
+            if not snapshot:
+                raise HTTPException(404, "Snapshot unavailable")
+            try:
+                project(snapshot, period, scope, contributor, db=db)
+            except (ValueError, OverflowError):
+                raise HTTPException(422, "This scope or date is unavailable.") from None
+            key = edition.feedback_key(repo, period, scope, contributor, version)
+            with db:
+                if decision.useful is None:
+                    db.execute("DELETE FROM metadata WHERE k=?", (key,))
+                else:
+                    store.put(db, key, decision.useful)
+        return {"useful": decision.useful}
 
     @app.get("/api/export", response_class=PlainTextResponse)
     def export(

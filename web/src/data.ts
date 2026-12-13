@@ -87,7 +87,47 @@ export type Contributor = {
   commits: number;
   opened: number;
 };
+export type Story = {
+  number: number;
+  ids: string[];
+  sources: {
+    id: string;
+    label: string;
+    url: string;
+    state: string;
+    elapsed: string | null;
+    openedBy?: string | null;
+  }[];
+  title: string;
+  detail: string;
+  category: string;
+  stage: string;
+  section: string;
+  commits: number;
+  people: string[];
+  commitAuthors?: string[];
+  milestones: string[];
+};
+export type Edition = {
+  bins: number[];
+  labels: string[];
+  peak: number | null;
+  focus: string | null;
+  people: string[];
+  events: number;
+  commits: number;
+  prs: number;
+  items: Story[];
+  distribution: { name: string; count: number; percent: number }[];
+  overview: string;
+  closing: string;
+  headings: Record<string, string>;
+  ai: boolean;
+  pending: boolean;
+  feedback: boolean | null;
+};
 export type Report = {
+  edition?: Edition;
   repo: string;
   viewer: string;
   contributor: string | null;
@@ -179,7 +219,13 @@ export type Status = {
 export type View =
   | { kind: "sources"; ids: string[]; title: string }
   | { kind: "pr"; id: string }
-  | { kind: "events"; name: string; eventKind?: string; pullId?: string }
+  | {
+      kind: "events";
+      name: string;
+      eventKind?: string;
+      pullId?: string;
+      bin?: number;
+    }
   | { kind: "goal"; id: string }
   | { kind: "task"; n: number }
   | {
@@ -239,6 +285,7 @@ export const labels: Record<string, string> = {
   otherBase: "Other branch",
 };
 export const color: Record<string, string> = {
+  DevOps: "#8075a6",
   Mixed: "#7f8079",
   Feature: "#b77647",
   Fix: "#d88d73",
@@ -336,9 +383,30 @@ export function reportSummary(r: Report, activity = contributions(r)) {
   return labels[r.events[0].kind] + " · " + r.events[0].title;
 }
 
+// A running server may still round to whole percentages. Derive the same
+// precision for both the chart and its share preview during an upgrade.
+export function distributionRows(d: Edition) {
+  if (!d.items.length || d.items[0].commitAuthors) return d.distribution;
+  return d.distribution.map((row) => ({
+    ...row,
+    percent: Math.round((row.count * 1000) / d.items.length) / 10,
+  }));
+}
+
 // A server already running when the UI is updated may still send the old
 // empty-delivery introduction. Preserve its scoped Markdown evidence.
 export function exportText(r: Report, text: string) {
+  if (r.edition?.items.length && !r.edition.items[0].commitAuthors) {
+    const d = r.edition;
+    distributionRows(d).forEach(({ name, count, percent }, i) => {
+      const start = "| " + name + " | " + count + " | ";
+      text = text.replace(
+        start + d.distribution[i].percent + "% |",
+        start + percent + "% |",
+      );
+    });
+    return text;
+  }
   if (r.activitySummary !== undefined || r.stats.changes) return text;
   const activity = contributions(r);
   if (!activity) return text;
@@ -396,6 +464,17 @@ export function activityColumns(r: Report) {
     ? cols.filter((c) => c.values.some(Boolean))
     : cols;
 }
+export function eventsInBin(r: Report, bin: number) {
+  if (r.period.startsWith("weekly"))
+    return r.events.filter((e) => e.day === r.series[bin]?.day);
+  const hour = new Intl.DateTimeFormat("en-US", {
+    hour: "2-digit",
+    hourCycle: "h23",
+    timeZone: r.zone,
+  });
+  return r.events.filter((e) => Number(hour.format(new Date(e.at))) === bin);
+}
+
 export const selectedScope = (r: Report) =>
   r.contributor ? "@" + r.contributor : r.scope;
 export const scopeParams = (choice: string): Record<string, string> =>

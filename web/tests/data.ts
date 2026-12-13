@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   clock,
+  eventsInBin,
+  distributionRows,
   duration,
   dailyPeriod,
   plus,
@@ -217,4 +219,50 @@ test("My work requests its own account's summary without impersonating a contrib
   assert.match(reportSummary(r), /@owner/);
   assert.equal(new URLSearchParams(params(r)).get("scope"), "mine");
   assert.equal(new URLSearchParams(params(r)).has("contributor"), false);
+});
+
+test("hour and day drilldowns use the same New York clock as the report", () => {
+  const events = [
+    { day: "2026-12-11", at: "2026-12-12T01:05:00Z" },
+    { day: "2026-12-12", at: "2026-12-12T05:45:00Z" },
+  ];
+  const r = {
+    zone: "America/New_York",
+    period: "weekly-2026-12-07",
+    events,
+    series: events,
+  } as unknown as Report;
+  assert.deepEqual(eventsInBin(r, 0), [events[0]]);
+  assert.deepEqual(
+    eventsInBin(
+      { ...r, period: "daily-2026-12-12", events: r.events.slice(1) },
+      0,
+    ),
+    [events[1]],
+  );
+  assert.deepEqual(
+    eventsInBin(
+      { ...r, period: "daily-2026-12-11", events: r.events.slice(0, 1) },
+      20,
+    ),
+    [events[0]],
+  );
+});
+
+test("weekly shares stay consistent between charts and Markdown during an upgrade", () => {
+  const r = {
+    edition: {
+      items: Array(8).fill({}),
+      distribution: [
+        { name: "Tests", count: 1, percent: 13 },
+        { name: "Docs", count: 1, percent: 12 },
+        { name: "Feature", count: 6, percent: 75 },
+      ],
+    },
+  } as unknown as Report;
+  assert.deepEqual(
+    distributionRows(r.edition!).map((row) => row.percent),
+    [12.5, 12.5, 75],
+  );
+  assert.equal(exportText(r, "| Tests | 1 | 13% |"), "| Tests | 1 | 12.5% |");
 });

@@ -923,3 +923,199 @@ def test_personal_cache_tracks_commit_evidence_across_syncs(source):
     entries[0]["sha"] = "newsha"
     assert "newsha" in {sha for g in load()[0] for sha in g["shas"]}
     assert model.calls == 4
+
+
+def test_report_activity_timeline_is_local_and_counts_commits_once(source):
+    _, db = source
+    data = delivery.sync(db, model=Model())
+    commit = dict(
+        sha="unique",
+        author="helper",
+        at=START,
+        title="Add charts",
+        url="https://example.com/commit/unique",
+    )
+    for p in data["prs"]:
+        p["commits"] = [commit]
+    data["events"] = delivery.timeline(data)
+    daily = reports.project(data, "daily-2026-12-11")
+    day = daily["edition"]
+    assert len(day["bins"]) == 24
+    assert day["peak"] == 20 and day["focus"] == "Evening"
+    assert day["commits"] == 2
+    assert day["people"] == ["alice", "bob", "helper"]
+    assert day["bins"][20] == len(daily["events"]) == day["events"] == 8
+    assert day["prs"] == 3
+    assert sum(item["percent"] for item in day["distribution"]) == 100
+    assert len(day["items"]) == 4
+    assert any(
+        ref["elapsed"] == "9s" for item in day["items"] for ref in item["sources"]
+    )
+    week = reports.project(data)["edition"]
+    assert week["bins"] == [0, 0, 0, 0, 8, 0, 0]
+    assert week["peak"] == 4
+    personal = reports.project(data, scope="contributor", contributor="helper")
+    assert personal["edition"]["commits"] == 1
+    assert personal["edition"]["people"] == ["helper"]
+    assert personal["stats"]["merged"] == 0
+    assert personal["edition"]["items"][0]["stage"] != "landed"
+    quiet = reports.project(data, "daily-2026-12-12")["edition"]
+    assert quiet["peak"] is None and quiet["focus"] is None
+    assert not quiet["pending"] and not quiet["items"] and not quiet["distribution"]
+
+
+def test_deepseek_edition_is_cached_and_shared_with_export(client, monkeypatch):
+    class Editor(Model):
+        def infer(self, db, prompt, source, validate):
+            self.calls += 1
+            assert len(source["items"]) == 4
+            return validate(
+                dict(
+                    overview="Adds a report and a fix.",
+                    closing="One draft remains open.",
+                    items=[
+                        dict(
+                            id=e["id"],
+                            category="Fix" if e["title"] == "Change 2" else "Feature",
+                            detail="Scopes data to each verified account.",
+                        )
+                        for e in source["items"]
+                    ],
+                )
+            )
+
+    model = Editor()
+    monkeypatch.setattr(server, "DeepSeek", lambda: model)
+    before = client.get("/api/report").json()
+    assert before["edition"]["pending"] and not before["edition"]["ai"]
+    args = dict(
+        repo=NAME, period=before["period"], scope="all", version=before["version"]
+    )
+    endpoint = "/api/report?editorial=true"
+    assert client.post(endpoint, headers=HEADERS).status_code == 422
+    for _ in range(2):
+        resp = client.post(
+            "/api/report", params={**args, "editorial": True}, headers=HEADERS
+        )
+        assert resp.status_code == 200
+        doc = resp.json()["edition"]
+        assert doc["ai"] and not doc["pending"]
+        assert {i["section"] for i in doc["items"]} == {"fixed", "built", "progress"}
+        assert all(i["detail"] == "Scopes data to each account." for i in doc["items"])
+    assert client.get("/api/report", params=args).json()["edition"] == doc
+    assert not client.get("/api/report?period=daily-2026-12-11").json()["edition"]["ai"]
+    md = client.get("/api/export", params=args).text
+    for token in [
+        doc["overview"],
+        doc["closing"],
+        "Peak day",
+        "7 days",
+        "Work distribution",
+        "New things we built",
+        "Problems we solved",
+        "In progress",
+        "open to merge 9s",
+        "Contributors",
+        "75%",
+        "25%",
+    ]:
+        assert token in md
+    assert model.calls == 1
+
+
+def test_report_rating_is_private_scoped_reversible_and_pinned(client):
+    report = client.get("/api/report").json()
+    args = dict(
+        repo=NAME, scope="all", period=report["period"], version=report["version"]
+    )
+    path = "/api/report/feedback"
+    assert client.post(path, params=args, json={"useful": True}).status_code == 403
+    assert (
+        client.post(
+            path,
+            params={**args, "period": "invalid"},
+            headers=HEADERS,
+            json={"useful": True},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            path,
+            params={**args, "version": 9999},
+            headers=HEADERS,
+            json={"useful": True},
+        ).status_code
+        == 404
+    )
+    exported = client.get("/api/export", params=args).text
+    for useful in (True, False, None):
+        response = client.post(
+            path, params=args, headers=HEADERS, json=dict(useful=useful)
+        )
+        assert response.status_code == 200
+        assert (
+            client.get("/api/report", params=args).json()["edition"]["feedback"]
+            is useful
+        )
+        for other in [
+            dict(scope="contributor", contributor="bob"),
+            dict(scope="mine"),
+            dict(period="daily-2026-12-11"),
+        ]:
+            assert (
+                client.get("/api/report", params={**args, **other}).json()["edition"][
+                    "feedback"
+                ]
+                is None
+            )
+        assert client.get("/api/export", params=args).text == exported
+
+
+def test_report_rejects_unknown_or_missing_items_and_unsupported_claims():
+    source = [dict(id=1, stage="progress")]
+    valid = dict(id=1, category="Fix", detail="Adjusts the activity count.")
+    for items in (
+        [],
+        [valid, valid],
+        [dict(valid, id=2)],
+        [dict(valid, category="Made up")],
+        [dict(valid, detail="Merged the draft.")],
+        [dict(valid, detail="Verified release.")],
+        [dict(valid, detail="Saved 90% of costs.")],
+    ):
+        with pytest.raises(ValueError):
+            reports.edition.validate(
+                source, dict(items=items, overview="Open task.", closing="Draft only.")
+            )
+
+
+def test_invalid_editor_keeps_github_evidence_and_never_labels_fallback_ai(
+    client, monkeypatch
+):
+    class BrokenEditor(Model):
+        def infer(self, db, prompt, source, validate):
+            self.calls += 1
+            return validate(
+                {"overview": "Deployed!", "closing": "All set.", "items": []}
+            )
+
+    editor = BrokenEditor()
+    monkeypatch.setattr(server, "DeepSeek", lambda: editor)
+    before = client.get("/api/report").json()
+    row = client.post(
+        "/api/report",
+        params=dict(version=before["version"], period=before["period"], editorial=True),
+        headers=HEADERS,
+    ).json()
+    assert editor.calls == 2
+    assert row["alerts"] and not row["edition"]["ai"]
+    assert row["edition"]["items"] == before["edition"]["items"]
+    assert row["edition"]["overview"] == before["edition"]["overview"]
+    assert client.get("/api/report").json() == before
+
+
+def test_equal_shares_have_the_same_precision():
+    items = [{"category": name} for name in ["Docs", "Tests", "Fix"] + ["Feature"] * 5]
+    rows = reports.edition.distribution(items)
+    assert [row["percent"] for row in rows] == [62.5, 12.5, 12.5, 12.5]

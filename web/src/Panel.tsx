@@ -3,7 +3,6 @@ import {
   ArrowUpRight,
   ChevronLeft,
   Sparkles,
-  Share2,
   Check,
   Copy,
   Download,
@@ -25,10 +24,8 @@ import {
   clock,
   labels,
   changes,
-  contributions,
-  reportSummary,
+  eventsInBin,
   exportText,
-  count,
   refLabel,
   duration,
   type View,
@@ -38,7 +35,9 @@ import {
 import { LocalMilestone, RemoveMilestone } from "./LocalMilestone";
 import { LinkDecision, PullRow, targetName, type Vote } from "./Plan";
 
+import { ReportPage } from "./ReportPage";
 type Props = {
+  rate: (useful: boolean | null) => Promise<void>;
   view: View;
   open: (v?: View) => void;
   r: Report;
@@ -187,178 +186,6 @@ function Connected({ r, open, showReport }: Props) {
     </>
   );
 }
-function Brief({ r, open }: Props) {
-  const activity = contributions(r);
-  return (
-    <>
-      <section className="briefText" tabIndex={0} aria-label="Report contents">
-        <h3>Summary</h3>
-        <p>
-          {activity && !r.stats.changes && r.technicalContributions?.length
-            ? activity.summary
-            : reportSummary(r, activity)}
-        </p>
-        {activity && (
-          <>
-            <h3>Contributions by PR</h3>
-            {r.summary && r.stats.changes > 0 && <p>{activity.summary}</p>}
-            {activity.groups.map(({ id, pull, label, entries, insights }) => (
-              <div key={id}>
-                <h4>
-                  {pull ? (
-                    <button
-                      className="inlineRef"
-                      onClick={() => open({ kind: "pr", id })}
-                    >
-                      {refLabel(id)}
-                    </button>
-                  ) : (
-                    refLabel(id) + " "
-                  )}
-                  {pull?.title} · {label}
-                </h4>
-                {pull && (
-                  <small>
-                    {pull.state} · opened by @{pull.author}
-                  </small>
-                )}
-                {insights.map(({ detail, citations }, i) => (
-                  <p key={i} className="commitInsight">
-                    <strong>AI · </strong>
-                    {detail}{" "}
-                    {citations.map(({ sha, url }) => (
-                      <a
-                        className="inlineRef"
-                        key={sha}
-                        href={url}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        {sha.slice(0, 8)}
-                      </a>
-                    ))}
-                  </p>
-                ))}
-                <ul>
-                  {entries.map((e, i) => (
-                    <li key={i}>
-                      <Link href={e.url}>
-                        {e.title.replace(refLabel(id) + " · ", "")}
-                      </Link>
-                      <small>
-                        {labels[e.kind]} · {clock(e.at, r.zone)} ET
-                      </small>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </>
-        )}
-        {r.outcomes.length > 0 && (
-          <>
-            <h3>Shipped to {r.branch}</h3>
-            <ul>
-              {r.outcomes.map((g) => (
-                <li key={g.ids.join()}>
-                  <strong>{g.title}</strong>{" "}
-                  {g.parts.map((part) => (
-                    <span key={part.ids.join()}>
-                      {part.ids.map((id) => (
-                        <button
-                          key={id}
-                          className="inlineRef"
-                          onClick={() =>
-                            open(
-                              id.startsWith("p")
-                                ? { kind: "pr", id }
-                                : {
-                                    kind: "sources",
-                                    title: part.title,
-                                    ids: [id],
-                                  },
-                            )
-                          }
-                        >
-                          {refLabel(id)}
-                        </button>
-                      ))}
-                      {part.detail ||
-                        (g.parts.length > 1 ? part.title : "")}{" "}
-                    </span>
-                  ))}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {r.openIds.length > 0 && (
-          <>
-            <h3>Still open</h3>
-            <ul>
-              {r.prs
-                .filter((p) => r.openIds.includes(p.id))
-                .map((p) => (
-                  <li key={p.id}>
-                    <button
-                      className="inlineRef"
-                      onClick={() => open({ kind: "pr", id: p.id })}
-                    >
-                      #{p.number}
-                    </button>
-                    {p.title} · {p.state}
-                  </li>
-                ))}
-            </ul>
-          </>
-        )}
-        {!activity &&
-          r.events.some((e) =>
-            ["branch", "prCommit", "review"].includes(e.kind),
-          ) && (
-            <>
-              <h3>Commits and reviews</h3>
-              <ul>
-                {r.events
-                  .filter((e) =>
-                    ["branch", "prCommit", "review"].includes(e.kind),
-                  )
-                  .map((e, i) => (
-                    <li key={i}>
-                      {labels[e.kind]} · <Link href={e.url}>{e.title}</Link> ·{" "}
-                      {e.author}
-                    </li>
-                  ))}
-              </ul>
-            </>
-          )}
-      </section>
-      {activity ? (
-        <button
-          className="briefNote"
-          onClick={() => open({ kind: "events", name: "Activity log" })}
-        >
-          Open activity log · {count(r.stats.changes, "mainline change")}{" "}
-          credited to @{r.contributor || r.viewer}
-        </button>
-      ) : (
-        <button className="briefNote" onClick={() => open({ kind: "imports" })}>
-          Based on {r.stats.imported} imported records · {r.stats.merged} merged
-          PRs · {r.stats.direct} direct commits
-        </button>
-      )}
-      <div className="dialogFoot">
-        <button className="outlineBtn" onClick={() => open()}>
-          Close Report
-        </button>
-        <button className="action" onClick={() => open({ kind: "share" })}>
-          <Share2 />
-          Share Report
-        </button>
-      </div>
-    </>
-  );
-}
 function Share({ r, tell }: Props) {
   const [md, set] = useState("");
   const url = "/api/export?" + params(r);
@@ -459,7 +286,7 @@ export function Panel(props: Props) {
   const p = view.kind === "pr" ? pull(view.id) : null;
   const selectedEvents =
     view.kind === "events"
-      ? r.events.filter(
+      ? (view.bin === undefined ? r.events : eventsInBin(r, view.bin)).filter(
           (e) =>
             (!view.eventKind || e.kind === view.eventKind) &&
             (!view.pullId ||
@@ -514,7 +341,15 @@ export function Panel(props: Props) {
             />
           )}
           {view.kind === "connected" && <Connected {...props} />}
-          {view.kind === "brief" && <Brief {...props} />}
+          {view.kind === "brief" && (
+            <ReportPage
+              r={r}
+              open={open}
+              rate={props.rate}
+              full
+              close={() => open()}
+            />
+          )}
           {view.kind === "repos" && <Repositories {...props} />}
           {view.kind === "share" && <Share {...props} />}
           {view.kind === "sources" &&
@@ -842,8 +677,14 @@ export function Panel(props: Props) {
               <p>
                 Changes count default-branch merges and direct commits once
                 each. Open PRs include drafts at the period cutoff. Merge time
-                runs from opening a PR to merging it. Other events include PR
-                openings, reviews and commits on open branches.
+                runs from opening a PR to merging it. Events include PR
+                openings, merges, closures, reviews and commits. Commits on PRs
+                remain visible after merge and count once per SHA. Peak marks
+                the earliest busiest hour or day. Focus is the busiest six-hour
+                block in {r.zone}, starting at midnight. Contributors count
+                linked GitHub handles. Work distribution counts each grouped
+                mainline outcome and each other active PR once. Reviews alone
+                appear in the activity log.
               </p>
               <h4>Check the plan</h4>
               <p>

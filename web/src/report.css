@@ -1,0 +1,517 @@
+/* Shared by the dashboard and the full report dialog. */
+.reportDoc {
+  --space: clamp(16px, 2vw, 26px);
+  --quiet: #67625e;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  color: #25221f;
+}
+.reportDoc .box {
+  display: block;
+  padding: var(--space);
+}
+.reportDoc .rdOverview {
+  padding-bottom: 0;
+  background: linear-gradient(105deg, #fffbf7, white 65%);
+}
+.reportDoc .rdRow,
+.rdMeta,
+.rdFacts,
+.rdPeople,
+.rdFeedback {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.reportDoc .rdRow {
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--quiet);
+}
+.reportDoc .rdRow a,
+.reportDoc .rdRow > button,
+.rdMeta button,
+.rdPeople a,
+.rdFacts button,
+.rdFacts a,
+.rdEvidence,
+.reportDoc h3,
+.rdOverview dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.reportDoc .rdRow a,
+.reportDoc .rdRow > button,
+.rdMeta button:first-child,
+.rdHint button {
+  color: var(--darkbrand);
+  font-weight: 550;
+}
+.reportDoc a:hover,
+.rdMeta button:hover,
+.reportDoc .rdRow > button:hover,
+.rdHint button:hover,
+.rdCites summary:hover {
+  color: var(--darkbrand);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.reportDoc .actions button {
+  min-height: 32px;
+  font-size: 13px;
+  padding: 0 12px;
+}
+.reportDoc .actions svg {
+  width: 14px;
+}
+.reportDoc h2 {
+  font-size: clamp(23px, 2.1vw, 30px);
+  font-weight: 640;
+  letter-spacing: -0.04em;
+  line-height: 1.2;
+  margin: 13px 0 4px;
+}
+.reportDoc h3 {
+  font-size: 16px;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
+  font-weight: 620;
+  color: #232120;
+  margin: 0;
+  gap: 9px;
+}
+.reportDoc .rdRow h3 small {
+  font-size: 12px;
+  line-height: 20px;
+  min-width: 22px;
+  text-align: center;
+  border-radius: 6px;
+  background: #f5f4f2;
+  color: var(--quiet);
+  font-weight: 500;
+}
+.reportDoc .rdByline {
+  font-size: 13px;
+  color: var(--quiet);
+}
+.reportDoc p {
+  font-size: 14px;
+  line-height: 1.63;
+  margin: 8px 0;
+  color: #56524e;
+}
+.reportDoc .rdLead {
+  font-size: 16px;
+  line-height: 1.58;
+  max-width: 100ch;
+  color: #292623;
+  margin: 16px 0 12px;
+  text-wrap: pretty;
+}
+.rdMeta {
+  color: var(--quiet);
+  font-size: 12px;
+  gap: 6px 18px;
+  margin-bottom: 20px;
+}
+.rdMeta button {
+  gap: 4px;
+}
+.rdOverview dl {
+  border-top: 1px solid #eae6e0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 18px 0;
+  row-gap: 18px;
+}
+.rdOverview dl > div + div {
+  border-left: 1px solid #eae6e0;
+  padding-left: clamp(12px, 2vw, 28px);
+}
+.rdOverview dt {
+  color: var(--quiet);
+  font-size: 13px;
+}
+.rdOverview dt svg {
+  color: var(--brand);
+}
+.rdOverview dd {
+  font-size: clamp(20px, 1.8vw, 25px);
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+  font-weight: 610;
+  margin-top: 4px;
+}
+.rdGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr);
+  gap: 18px;
+}
+.reportDoc .rdChart {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.rdChart .rdPeak {
+  color: var(--darkbrand);
+  background: #fcf2e9;
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+.rdChart .rdRow {
+  gap: 6px;
+}
+.rdBars {
+  flex: 1;
+  display: flex;
+  align-items: stretch;
+  min-height: 127px;
+  margin-top: 32px;
+  margin-bottom: 34px;
+  border-bottom: 1px solid #eee7e2;
+  background: repeating-linear-gradient(
+    to bottom,
+    #f1eeeb 0,
+    #f1eeeb 1px,
+    transparent 1px,
+    transparent 33.33%
+  );
+}
+.rdBars button {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  flex: 1;
+  min-width: 0;
+  position: relative;
+}
+.rdBars button i {
+  position: relative;
+  display: block;
+  width: 70%;
+  max-width: 32px;
+  border-radius: 4px 4px 0 0;
+  background: #dfb99b;
+  transform-origin: bottom;
+  transition: background-color 0.15s;
+}
+.rdBars button i[data-empty="true"] {
+  background: #e9e4df;
+}
+.rdBars button.rdHot i,
+.rdBars button:focus-visible i,
+.rdBars button:hover:enabled i {
+  background: #a2582a;
+}
+.rdBars button:hover:enabled {
+  background: #b675460b;
+}
+.rdBars button b {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-style: normal;
+  color: #6e6259;
+  font-size: 11px;
+  font-weight: 550;
+}
+.rdBars .rdHot b,
+.rdBars .rdHot span {
+  color: var(--darkbrand);
+  font-weight: 670;
+}
+.rdBars button span {
+  position: absolute;
+  top: calc(100% + 7px);
+  font-size: 11px;
+  line-height: 1.25;
+  color: #696460;
+}
+.rdHours {
+  margin-bottom: 6px;
+}
+.rdTicks {
+  display: flex;
+  justify-content: space-between;
+  color: #696460;
+  font-size: 11px;
+  margin-bottom: 12px;
+}
+.rdHint {
+  font-size: 12px;
+  color: var(--quiet);
+  margin-top: auto;
+}
+.rdMix .distribution {
+  padding: 12px 0;
+  gap: 18px;
+  min-height: 189px;
+}
+.rdMix .donutBody {
+  max-width: 145px;
+}
+.rdMix .keylist button {
+  padding: 4px 0;
+}
+.rdStories {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  grid-column: 1/-1;
+}
+.rdIcon {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: #4f5e77;
+  background: #edf2f8;
+}
+.rdIcon.built {
+  color: #216854;
+  background: #e3f3ed;
+}
+.rdIcon.fixed {
+  color: #87528b;
+  background: #f7eff8;
+}
+.rdIcon.progress {
+  color: #90552e;
+  background: #faf0e7;
+}
+.rdGroup ol {
+  counter-reset: stories;
+  margin-top: 16px;
+}
+.rdGroup li {
+  display: flex;
+  gap: 16px;
+  counter-increment: stories;
+  align-items: baseline;
+}
+.rdGroup li:before {
+  white-space: nowrap;
+  flex-shrink: 0;
+  content: counter(stories, decimal-leading-zero);
+  color: #9c765b;
+  font-size: 13px;
+  font-weight: 550;
+}
+.rdGroup li + li {
+  border-top: 1px solid #efece9;
+  margin-top: 16px;
+  padding-top: 16px;
+}
+.reportDoc .rdCopy h4 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+.rdCopy {
+  min-width: 0;
+}
+.reportDoc .rdCopy p {
+  margin: 5px 0 9px;
+}
+.rdFacts {
+  color: #635a52;
+  gap: 6px 10px;
+  font-size: 12px;
+  margin-top: 9px;
+}
+.rdFacts button,
+.rdFacts a {
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: #f6f5f3;
+}
+.rdFacts button:hover,
+.rdFacts a:hover,
+.rdFacts .rdGoal {
+  color: var(--darkbrand);
+  background: #fcf1e8;
+}
+.reportDoc .rdCites summary,
+.reportDoc .rdTrace summary {
+  font-size: 12px;
+  color: var(--quiet);
+  font-weight: 500;
+  margin: 10px 0 0;
+  cursor: pointer;
+}
+.reportDoc .rdTrace {
+  padding: 15px var(--space);
+}
+.reportDoc .rdTrace summary {
+  font-size: 13px;
+  margin: 0;
+}
+.reportDoc .rdEvidence {
+  display: flex;
+  font-size: 13px;
+  color: #635a52;
+  text-align: left;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+.rdEvidence code,
+.rdCites a {
+  color: var(--darkbrand);
+}
+.rdObjective {
+  display: block;
+  font-size: 13px;
+  color: var(--quiet);
+  margin-top: 12px;
+}
+.rdPeople {
+  font-size: 13px;
+  margin-top: 17px;
+  gap: 10px 18px;
+}
+.rdPeople i {
+  font-size: 11px;
+  letter-spacing: -0.025em;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #f7e6d5;
+  color: #764222;
+  font-weight: 600;
+  font-style: normal;
+}
+.rdPeople a:nth-of-type(even) i {
+  background: #dfefec;
+  color: #285749;
+}
+.rdFeedback {
+  border-top: 1px solid #ece8e5;
+  margin-top: 20px;
+  padding-top: 16px;
+  font-size: 13px;
+}
+.rdFeedback button {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.rdFeedback button[aria-pressed="true"] {
+  background: #fbefe4;
+  color: #7c451f;
+  border-color: var(--brand);
+}
+.rdFeedback span {
+  font-size: 12px;
+  color: var(--quiet);
+}
+.drawer.briefDialog[data-slot] {
+  width: min(954px, calc(100vw - 24px));
+  padding: 26px 20px 20px;
+  background: #faf9f8;
+}
+.briefDialog .drawerTitle,
+.briefDialog .drawerDesc {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.briefDialog .drawerBody {
+  margin-top: 14px;
+}
+.reportDoc .dialogFoot {
+  margin-top: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rdBars i {
+    animation: rdRise 0.36s ease-out;
+  }
+  @keyframes rdRise {
+    from {
+      transform: scaleY(0);
+    }
+    to {
+      transform: scaleY(1);
+    }
+  }
+}
+@media (max-width: 1110px) {
+  .rdGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rdBars {
+    min-height: 125px;
+  }
+  .rdMix .distribution {
+    justify-content: center;
+    gap: 36px;
+  }
+}
+@media (max-width: 660px) {
+  .rdOverview dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rdOverview dl > div:nth-child(3) {
+    border: 0;
+    padding: 0;
+  }
+  .rdOverview .actions {
+    width: 100%;
+  }
+  .rdOverview .actions button {
+    flex: 1;
+    justify-content: center;
+  }
+  .reportDoc .rdLead {
+    font-size: 15px;
+  }
+  .rdGroup li {
+    gap: 10px;
+  }
+  .rdMix .distribution {
+    gap: 12px;
+    min-height: 155px;
+  }
+  .rdMix .keylist button {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .rdMix .donutBody {
+    width: 38%;
+  }
+  .rdMix .donutBody span {
+    font-size: 10px;
+  }
+  .rdMix .donutBody strong {
+    font-size: 19px;
+  }
+  .rdWeek button span {
+    max-width: 30px;
+  }
+  .rdWeek {
+    margin-bottom: 44px;
+  }
+  .rdHours button b {
+    font-size: 9px;
+  }
+  .drawer.briefDialog[data-slot] {
+    padding: 22px 10px 10px;
+  }
+  .reportDoc .rdFeedback strong {
+    width: 100%;
+  }
+}

@@ -21,6 +21,7 @@ import {
 import "@fontsource-variable/inter";
 import { SignIn, SignOut } from "./SignIn";
 import "./styles.css";
+import "./report.css";
 function App({ accountId }: { accountId: number }) {
   const repoKey = "ws-repo-" + accountId;
   const [repo, setRepo] = useState(localStorage.getItem(repoKey) || "");
@@ -35,6 +36,16 @@ function App({ accountId }: { accountId: number }) {
   const view = trail.at(-1);
   function open(next?: View) {
     setTrail((old) => (next ? [...old, next] : []));
+  }
+  async function rate(useful: boolean | null) {
+    if (!r?.edition) return;
+    const key = params(r);
+    await api("report/feedback?" + key, { useful });
+    setReport((old) =>
+      old?.edition && params(old) === key
+        ? { ...old, edition: { ...old.edition, feedback: useful } }
+        : old,
+    );
   }
   function back() {
     setTrail((old) => old.slice(0, -1));
@@ -90,18 +101,37 @@ function App({ accountId }: { accountId: number }) {
       .then(async (result) => {
         if (stop) return;
         fail("");
-        const generate = result.needsBrief && status.configured;
+        const generate =
+          (result.needsBrief || !!result.edition?.pending) && status.configured;
         setReport({ ...result, needsBrief: generate });
         if (!generate) return;
         try {
-          const complete = await api<Report>("report?" + params(result), {});
-          if (!stop) setReport(complete);
+          const complete = await api<Report>(
+            "report?" +
+              params(result) +
+              (result.edition ? "&editorial=true" : ""),
+            {},
+          );
+          if (!stop)
+            setReport((current) =>
+              current?.edition &&
+              complete.edition &&
+              params(current) === params(complete)
+                ? {
+                    ...complete,
+                    edition: {
+                      ...complete.edition,
+                      feedback: current.edition.feedback,
+                    },
+                  }
+                : complete,
+            );
         } catch {
           if (!stop)
             setReport({
               ...result,
               needsBrief: false,
-              alerts: ["Contributor summary unavailable"],
+              alerts: ["Report summary unavailable"],
             });
         }
       })
@@ -273,11 +303,11 @@ function App({ accountId }: { accountId: number }) {
               <ReportPage
                 r={r}
                 open={open}
+                rate={rate}
                 showPlan={() => go("plan")}
                 selectDay={(d) => {
                   setPeriod("daily-" + d);
-                  if (window.matchMedia("(max-width: 740px)").matches)
-                    window.scrollTo(0, 0);
+                  window.scrollTo(0, 0);
                 }}
               />
             )}
@@ -294,7 +324,7 @@ function App({ accountId }: { accountId: number }) {
       {view && (
         <Panel
           key={JSON.stringify(view)}
-          {...{ view, open, r, status, tell, selectRepo, match }}
+          {...{ view, open, r, status, tell, selectRepo, match, rate }}
           back={trail.length > 1 ? back : undefined}
           vote={fixedView ? undefined : vote}
           planChanged={(message) => {
