@@ -16,3 +16,6 @@ WhatShipped.html
 *.bundle
 *.zip
 preview/
+
+# Personal interview notes stay local.
+/docs/interview/private/

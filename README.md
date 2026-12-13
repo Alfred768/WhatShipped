@@ -2,7 +2,9 @@
 
 What changed this week, which project goals did it support, and what is still open? WhatShipped turns a public GitHub repository into a daily or weekly brief. A lead can follow one outcome to the pull requests and issues behind it. An engineer can switch to **My work** and copy a personal update.
 
-[Walk through a real merge](docs/engineering-walkthrough.md) · [Issue status](#issue-status) · [Product decisions and feedback](#feedback-that-changed-the-design) · [Who did what](#how-the-design-changed-and-who-did-what)
+[Documentation](docs/README.md) · [Run locally](#run-locally) · [Product feedback](#feedback-that-changed-the-design) · [Who did what](#how-the-design-changed-and-who-did-what) · [Open issues](https://github.com/Alfred768/WhatShipped/issues)
+
+The [documentation index](docs/README.md) brings together the [backend walkthrough](docs/engineering-walkthrough.md), [frontend checks](docs/design-qa.md) and [interview guide](docs/interview/README.md). GitHub Issues holds reproduction steps, acceptance criteria and current status.
 
 ## Two workflows
 
@@ -23,7 +25,7 @@ A merge belongs to the PR author. Direct commits use the GitHub login, with unli
 
 The dashboard shows source records immediately. Selecting **Select contributor** or **My work** can trigger a POST to generate missing AI summaries for the selected snapshot and period. GET and Markdown export read saved results. Mainline summaries are kept separate from technical contributions. The latter can be reused across syncs when the selected commit evidence, repository, author, period, model and prompt are unchanged. Each account has its own cache.
 
-**Example from this repository.** In the Dec 7–13, 2026 report, `@codex` contributed five commits to [#13](https://github.com/Alfred768/WhatShipped/pull/13/commits) and three to [#17](https://github.com/Alfred768/WhatShipped/pull/17/commits). Those PRs were opened by another account. The original report showed zero mainline changes and omitted the contributor’s technical work. The new summary describes these commits and keeps both merge and milestone credit with the original PR author.
+**Example from this repository.** In a Dec 13 snapshot of the Dec 7–13, 2026 report, `@codex` contributed five commits to [#13](https://github.com/Alfred768/WhatShipped/pull/13/commits) and three to [#17](https://github.com/Alfred768/WhatShipped/pull/17/commits). Those PRs were opened by another account. The original report showed zero mainline changes and omitted the contributor’s technical work. The new summary describes these commits and keeps both merge and milestone credit with the original PR author.
 
 ## Work before a pull request
 
@@ -124,15 +126,7 @@ The first prototype used Progress and required a diff analysis step before a cha
 
 ## Issue status
 
-Snapshot on December 13, 2026. The demo runs from `feature/branch-report-history`. The default branch ends at [PR #13](https://github.com/Alfred768/WhatShipped/pull/13). The [issue tracker](https://github.com/Alfred768/WhatShipped/issues) records closure separately from implementation and testing.
-
-| Status | Problem and evidence |
-| --- | --- |
-| Merged | [PR #13](https://github.com/Alfred768/WhatShipped/pull/13) addressed the [first six product observations](#feedback-that-changed-the-design), including stale offline reports and confusing week labels. |
-| Tested in draft PRs | [#17](https://github.com/Alfred768/WhatShipped/pull/17) covers participation, local milestones and warning scope. [#19](https://github.com/Alfred768/WhatShipped/pull/19) adds GitHub sign-in. Issues #14, #15, #16 and #18 remain open. [#20](https://github.com/Alfred768/WhatShipped/pull/20) adds contributor filtering and summaries for work on someone else's PR. |
-| Tested on the development branch | [Pre-PR commits](#work-before-a-pull-request) appear as work in progress. [Reporting scope, version history and sharing](#find-revisit-and-share-a-report) were checked separately from merge credit. Sharing tests use simulated accounts. |
-| Open design question | [How should we handle 4,000 branches?](docs/engineering-walkthrough.md#scaling-branch-collection) First imports and changes to the reporting window can trigger thousands of history reads. Prioritize this before onboarding a large repository. |
-| Future deployment | [Multiple teams](docs/engineering-walkthrough.md#scaling-to-multiple-teams) would need server-side permissions, shared ingestion and recovery from missed updates. |
+[Open work](docs/README.md#open-design-questions) covers large repositories, team sharing and multi-team permissions. The [issue tracker](https://github.com/Alfred768/WhatShipped/issues?q=is%3Aissue) is the source of current status. The cases below document how the product changed.
 
 ## Feedback that changed the design
 
@@ -155,7 +149,7 @@ The next walkthrough and sync checks led to three issues. [PR #17](https://githu
 | A second repository had no project plan. | Let the reader draft a milestone and choose supporting evidence. | [Issue #15](https://github.com/Alfred768/WhatShipped/issues/15) |
 | One invalid daily answer put a warning on a healthy weekly report. | Show the fallback warning only for the affected selection. | [Issue #16](https://github.com/Alfred768/WhatShipped/issues/16) |
 
-A subsequent [identity issue](https://github.com/Alfred768/WhatShipped/issues/18) led to GitHub browser sign-in. [Authentication tests](tests/test_github_login.py) check callback handling, sign-out and separate reports for two accounts with a simulated provider.
+[Issue #18](https://github.com/Alfred768/WhatShipped/issues/18) led to [GitHub browser sign-in](https://github.com/Alfred768/WhatShipped/pull/19). [Authentication tests](tests/test_github_login.py) check callback handling, sign-out and account isolation. [PR #20](https://github.com/Alfred768/WhatShipped/pull/20) restored missing contributor work in the weekly report. [PR #24](https://github.com/Alfred768/WhatShipped/pull/24) added pre-PR commits, saved report versions and read-only sharing.
 
 The regression suite uses isolated test data for multi-author and error cases. The walkthrough documents feedback from the project owner. A team pilot would be a separate validation step.
 
