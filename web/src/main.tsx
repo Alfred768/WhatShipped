@@ -22,6 +22,7 @@ import "@fontsource-variable/inter";
 import { SignIn, SignOut } from "./SignIn";
 import "./styles.css";
 import "./report.css";
+import "./workspace.css";
 function App({ accountId }: { accountId: number }) {
   const repoKey = "ws-repo-" + accountId;
   const [repo, setRepo] = useState(localStorage.getItem(repoKey) || "");
@@ -88,6 +89,7 @@ function App({ accountId }: { accountId: number }) {
     };
   }, [repo, tick]);
   const version = fixed || status?.version;
+  const reporting = page === "reports";
   useEffect(() => {
     if (!status || !version || (repo && status.repo !== repo)) return;
     let stop = false;
@@ -102,14 +104,24 @@ function App({ accountId }: { accountId: number }) {
         if (stop) return;
         fail("");
         const generate =
-          (result.needsBrief || !!result.edition?.pending) && status.configured;
+          reporting &&
+          !fixed &&
+          (result.needsBrief || !!result.edition?.pending) &&
+          status.configured;
+        const save =
+          reporting &&
+          !fixed &&
+          !!result.branchWork &&
+          !result.saved &&
+          (generate || (!result.needsBrief && !result.edition?.pending));
         setReport({ ...result, needsBrief: generate });
-        if (!generate) return;
+        if (!generate && !save) return;
         try {
           const complete = await api<Report>(
             "report?" +
               params(result) +
-              (result.edition ? "&editorial=true" : ""),
+              (result.edition && generate ? "&editorial=true" : "") +
+              (save ? "&save=true" : ""),
             {},
           );
           if (!stop)
@@ -131,14 +143,23 @@ function App({ accountId }: { accountId: number }) {
             setReport({
               ...result,
               needsBrief: false,
-              alerts: ["Report summary unavailable"],
+              alerts: [
+                generate
+                  ? "Report summary unavailable"
+                  : "Could not save report history",
+              ],
             });
         }
       })
       .catch((e) => {
         if (!stop) {
           fail(String(e));
-          if (scope.startsWith("@")) {
+          if (period && !fixed && String(e).includes("scope or date")) {
+            setPeriod("");
+            tell(
+              "That date is outside the current sync window. Showing the latest week.",
+            );
+          } else if (scope.startsWith("@")) {
             tell("Contributor unavailable. Returning to all contributors.");
             setScope("all");
           }
@@ -147,7 +168,17 @@ function App({ accountId }: { accountId: number }) {
     return () => {
       stop = true;
     };
-  }, [version, scope, period, repo, status?.repo, status?.configured, tick]);
+  }, [
+    version,
+    fixed,
+    reporting,
+    scope,
+    period,
+    repo,
+    status?.repo,
+    status?.configured,
+    tick,
+  ]);
   useEffect(() => {
     if (notice) {
       const t = setTimeout(() => tell(""), 3000);
@@ -252,7 +283,7 @@ function App({ accountId }: { accountId: number }) {
     selectedScope(r) !== scope;
   return (
     <>
-      <Workspace {...{ page, go, open, r, status, setScope }} onSync={sync}>
+      <Workspace {...{ page, go, open, r, status }} onSync={sync}>
         {(error || status.error) && (
           <div role="alert" className="warn">
             <TriangleAlert />
@@ -275,7 +306,7 @@ function App({ accountId }: { accountId: number }) {
             <button
               onClick={() => {
                 setFixed(undefined);
-                setPeriod("");
+                setPeriod(r.period);
               }}
             >
               Return to latest
@@ -303,7 +334,7 @@ function App({ accountId }: { accountId: number }) {
               <ReportPage
                 r={r}
                 open={open}
-                rate={rate}
+                rate={fixedView ? undefined : rate}
                 showPlan={() => go("plan")}
                 selectDay={(d) => {
                   setPeriod("daily-" + d);
@@ -312,8 +343,7 @@ function App({ accountId }: { accountId: number }) {
               />
             )}
             <footer>
-              Snapshot #{r.version} · {r.zone} · A merge may still await
-              release.
+              {r.zone} · A merge may still await release.
               <button onClick={() => open({ kind: "sync" })}>
                 Data & model activity <ArrowUpRight size={14} />
               </button>
@@ -324,7 +354,8 @@ function App({ accountId }: { accountId: number }) {
       {view && (
         <Panel
           key={JSON.stringify(view)}
-          {...{ view, open, r, status, tell, selectRepo, match, rate }}
+          {...{ view, open, r, status, tell, selectRepo, match }}
+          rate={fixedView ? undefined : rate}
           back={trail.length > 1 ? back : undefined}
           vote={fixedView ? undefined : vote}
           planChanged={(message) => {
@@ -337,10 +368,9 @@ function App({ accountId }: { accountId: number }) {
             setPeriod(daily ? dailyPeriod(r) : "");
             if (brief) open({ kind: "brief" });
           }}
-          restore={(v) => {
+          restore={(date, v) => {
             setFixed(v);
-            setPeriod("");
-            setScope("all");
+            setPeriod(date);
             go("reports");
           }}
         />

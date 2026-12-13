@@ -30,10 +30,28 @@ def database(home=None):
         CREATE TABLE IF NOT EXISTS objects(id TEXT PRIMARY KEY, payload TEXT);
         CREATE TABLE IF NOT EXISTS snapshots(id INTEGER PRIMARY KEY, repo TEXT, at TEXT, kind TEXT, payload TEXT);
         CREATE INDEX IF NOT EXISTS by_repo ON snapshots(repo,id);
+        -- A pre-upgrade worker can still be running on another local port.
+        -- Once a repo has branch coverage, never silently replace it with a
+        -- legacy mainline-only sync. Existing snapshots remain readable.
+        CREATE TRIGGER IF NOT EXISTS require_branch_coverage
+        BEFORE INSERT ON snapshots
+        WHEN NEW.kind='GitHub sync'
+         AND json_extract(NEW.payload,'$.format')=3
+         AND json_type(NEW.payload,'$.branchCommits') IS NULL
+         AND (SELECT json_type(payload,'$.branchCommits') FROM snapshots
+              WHERE repo=NEW.repo AND json_extract(payload,'$.format')=3
+              ORDER BY id DESC LIMIT 1)='array'
+        BEGIN
+            SELECT RAISE(ABORT,'Restart the outdated sync worker for branch coverage');
+        END;
         CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY, repo TEXT, link TEXT,
           action TEXT, reason TEXT, at TEXT, reviewer TEXT, snapshot INTEGER);
         CREATE TABLE IF NOT EXISTS matches(repo TEXT, pr INTEGER, revision TEXT, target TEXT,
           PRIMARY KEY(repo,pr,revision,target));
+        CREATE TABLE IF NOT EXISTS report_copies(
+            repo TEXT,period TEXT,scope TEXT,person TEXT,version INTEGER,
+            payload TEXT NOT NULL,markdown TEXT NOT NULL,
+            PRIMARY KEY(repo,period,scope,person,version));
         CREATE TABLE IF NOT EXISTS attempts(id INTEGER PRIMARY KEY, repo TEXT, at TEXT, result TEXT);
     """)
     return db

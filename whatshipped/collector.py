@@ -137,6 +137,57 @@ def direct_commits(api, commits, prs, last, branch, full):
             c.update(id="c" + c["sha"], direct=unlinked)
 
 
+def branch_work(db, api, repo, refs, default, main_shas, pulls, since, full):
+    """Keep branch-only SHAs once, even on stacked or identically named work."""
+    # All default-branch ancestors, not just the first-parent delivery list.
+    known = set(main_shas)
+    known.update(c["sha"] for p in pulls for c in p["commits"])
+    known.update(p["result"] for p in pulls if p["result"])
+    tips = {}
+    for name, head in sorted(refs.items()):
+        if name != default and head not in main_shas:
+            tips.setdefault(head, []).append(name)
+
+    # A pinned tip has immutable ancestry. Recheck membership against the
+    # latest mainline and PR inventory even when the branch didn't move.
+    def read_tip(head):
+        rows = []
+        try:
+            for row in api.pages("/commits", sha=head, since=since):
+                rows.append(commit_record(row))
+                if len(rows) > 1000:
+                    return None
+        except (RuntimeError, ValueError, KeyError, TypeError):
+            return None
+        return rows
+
+    found, gaps = {}, []
+    with ThreadPoolExecutor(4) as pool:
+        jobs = {}
+        for head in tips:
+            key = f"branch/{repo}/{since}/{head}"
+            cached = None if full else store.get(db, key)
+            jobs[head] = (
+                key,
+                cached,
+                pool.submit(read_tip, head) if cached is None else None,
+            )
+        for head, (key, cached, job) in jobs.items():
+            rows = job.result() if job else cached
+            if rows is None:
+                gaps.extend(tips[head])
+                continue
+            if job:
+                with db:
+                    store.put(db, key, rows)
+            for c in rows:
+                if c["sha"] in known or c["at"] < since:
+                    continue
+                item = found.setdefault(c["sha"], dict(c, branches=[]))
+                item["branches"].extend(tips[head])
+    return sorted(found.values(), key=lambda c: (c["at"], c["sha"]), reverse=True), gaps
+
+
 def collect(db, config, phase=lambda _: None, *, api=None, full=False, account=None):
     api = api or (GitHub(config, token=account.token) if account else GitHub(config))
     name = config["project"]
@@ -240,6 +291,10 @@ def collect(db, config, phase=lambda _: None, *, api=None, full=False, account=N
     valid = {m["id"] for m in plan["milestones"]}
     for p in prs:
         connect(p, name, tickets, valid)
+    phase("Reading work on branches")
+    unassigned, gaps = branch_work(
+        db, api, name, refs, branch, lookup, prs, since, full
+    )
     first = []
     sha = head
     while sha in lookup:
@@ -256,6 +311,8 @@ def collect(db, config, phase=lambda _: None, *, api=None, full=False, account=N
         branch=branch,
         head=head,
         branches=refs,
+        branchCommits=unassigned,
+        branchGaps=gaps,
         zone=config["timezone"],
         start=str(start),
         asOf=utc(),

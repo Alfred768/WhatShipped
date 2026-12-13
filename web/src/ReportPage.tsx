@@ -7,6 +7,8 @@ import {
   CalendarClock,
   ChevronRight,
   GitCommitHorizontal,
+  GitBranch,
+  History,
   GitPullRequest,
   Layers,
   ListChecks,
@@ -22,6 +24,7 @@ import {
 import {
   clock,
   contributions,
+  commitEvidence,
   count,
   duration,
   labels,
@@ -41,7 +44,7 @@ type Open = (v: View) => void;
 type Props = {
   r: Report;
   open: Open;
-  rate: (rating: boolean | null) => Promise<void>;
+  rate?: (rating: boolean | null) => Promise<void>;
   full?: boolean;
   close?: () => void;
   selectDay?: (day: string) => void;
@@ -135,7 +138,7 @@ function Timeline({
 
 function StoryRow({ r, item, open }: { r: Report; item: Story; open: Open }) {
   const evidence = r.events.filter(
-    (e) => item.ids.includes(e.id) && ["direct", "prCommit"].includes(e.kind),
+    (e) => item.ids.includes(e.id) && commitEvidence(e),
   );
   const commitAuthors = item.commitAuthors ?? [
     ...new Set(
@@ -166,34 +169,36 @@ function StoryRow({ r, item, open }: { r: Report; item: Story; open: Open }) {
               @{login}
             </a>
           ))}
-          {item.sources.map((ref) => {
-            const pull = r.prs.find((p) => p.id === ref.id);
-            const openedBy = ref.openedBy ?? pull?.author;
-            const caption = (
-              <>
-                {ref.label} · {ref.state}
-                {openedBy && <span> · opened by @{openedBy}</span>}
-                {ref.elapsed && (
-                  <span title="Time from opening to merge">
-                    {" "}
-                    · {ref.elapsed} to merge
-                  </span>
-                )}
-              </>
-            );
-            return pull ? (
-              <button
-                key={ref.id}
-                onClick={() => open({ kind: "pr", id: ref.id })}
-              >
-                {caption}
-              </button>
-            ) : (
-              <a target="_blank" rel="noreferrer" key={ref.id} href={ref.url}>
-                {caption} ↗
-              </a>
-            );
-          })}
+          {item.sources
+            .filter((ref) => !ref.id.startsWith("b"))
+            .map((ref) => {
+              const pull = r.prs.find((p) => p.id === ref.id);
+              const openedBy = ref.openedBy ?? pull?.author;
+              const caption = (
+                <>
+                  {ref.label} · {ref.state}
+                  {openedBy && <span> · opened by @{openedBy}</span>}
+                  {ref.elapsed && (
+                    <span title="Time from opening to merge">
+                      {" "}
+                      · {ref.elapsed} to merge
+                    </span>
+                  )}
+                </>
+              );
+              return pull ? (
+                <button
+                  key={ref.id}
+                  onClick={() => open({ kind: "pr", id: ref.id })}
+                >
+                  {caption}
+                </button>
+              ) : (
+                <a target="_blank" rel="noreferrer" key={ref.id} href={ref.url}>
+                  {caption} ↗
+                </a>
+              );
+            })}
           {item.milestones.map((id) => (
             <button
               key={id}
@@ -245,7 +250,7 @@ function StoryRow({ r, item, open }: { r: Report; item: Story; open: Open }) {
   );
 }
 
-function Rating({ d, rate }: { d: Edition; rate: Props["rate"] }) {
+function Rating({ d, rate }: { d: Edition; rate: NonNullable<Props["rate"]> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   async function choose(value: boolean) {
@@ -320,7 +325,7 @@ function Stories({ r, d, open }: { r: Report; d: Edition; open: Open }) {
               Showing {active} · Clear filter ×
             </button>
           ) : (
-            "Grouped outcomes and other active PRs"
+            "Grouped outcomes, PRs and branch work"
           )}
         </div>
       </section>
@@ -341,7 +346,7 @@ function Stories({ r, d, open }: { r: Report; d: Edition; open: Open }) {
                 </h3>
                 <span>
                   {section === "progress"
-                    ? "Open or draft"
+                    ? "Branch work and open PRs"
                     : section === "participation"
                       ? "Participation only"
                       : "On " + r.branch}
@@ -454,10 +459,10 @@ export function ReportPage({
       <div className="box rdGroup">
         <h3>Update the WhatShipped server to view the new report</h3>
         <p>{reportSummary(r)}</p>
-        {location.port === "8787" && (
+        {["8787", "8788"].includes(location.port) && (
           <p>
-            <a className="plainLink" href="http://127.0.0.1:8788/reports">
-              Open the updated server on port 8788 ↗
+            <a className="plainLink" href="http://127.0.0.1:8789/reports">
+              Open the updated server on port 8789 ↗
             </a>
           </p>
         )}
@@ -495,6 +500,15 @@ export function ReportPage({
             {r.repo}
             <ArrowUpRight size={13} />
           </a>
+          {full && r.branchWork && (
+            <button
+              className="plainLink"
+              onClick={() => open({ kind: "versions" })}
+            >
+              <History size={15} />
+              Version history
+            </button>
+          )}
           {!full && (
             <div className="actions">
               <button
@@ -535,7 +549,11 @@ export function ReportPage({
           <button
             onClick={() => open({ kind: "events", name: "Activity log" })}
           >
-            {r.activitySummary ||
+            {(r.activitySummary &&
+            !r.branchWork?.some((b) => !b.pr) &&
+            r.stats.direct === 0
+              ? r.activitySummary
+              : "") ||
               count(d.commits, "commit") +
                 " · " +
                 count(d.prs, "PR") +
@@ -552,15 +570,93 @@ export function ReportPage({
         <dl>
           {metrics.map(({ Icon, label, value }) => (
             <div key={label}>
-              <dt>
-                <Icon size={15} />
-                {label}
-              </dt>
+              {label === "Events" ? (
+                <dt>
+                  <button
+                    className="wsLog"
+                    onClick={() =>
+                      open({ kind: "events", name: "Activity log" })
+                    }
+                    aria-label={"Activity log · " + d.events + " events"}
+                  >
+                    <Icon size={15} /> Events <ChevronRight size={12} />
+                  </button>
+                </dt>
+              ) : (
+                <dt>
+                  <Icon size={15} />
+                  {label}
+                </dt>
+              )}
               <dd>{value}</dd>
             </div>
           ))}
         </dl>
       </section>
+      {!r.branchWork && (
+        <p className="warn" role="alert">
+          This server is running an older version. Open the current WhatShipped
+          server for branch commits, history and sharing.{" "}
+          {["8787", "8788"].includes(location.port) && (
+            <a className="plainLink" href="http://127.0.0.1:8789/reports">
+              Try port 8789 ↗
+            </a>
+          )}
+        </p>
+      )}
+      {r.sync.branchGaps?.length ? (
+        <div className="warn" role="alert">
+          Incomplete branch coverage · {r.sync.branchGaps.join(", ")}
+        </div>
+      ) : null}
+      {r.sync.branchCoverage === false && (
+        <p className="warn">
+          This snapshot predates branch collection. Only PR and mainline records
+          are available.
+        </p>
+      )}
+      {!!r.branchWork?.length && (
+        <section className="box wsWork">
+          <div className="rdRow">
+            <h3>
+              <GitBranch size={16} /> Active branches
+            </h3>
+            <span>
+              {count(
+                r.branchWork.reduce((n, b) => n + b.shas.length, 0),
+                "commit",
+              )}{" "}
+              in progress · excluded from merge totals
+            </span>
+          </div>
+          <div className="wsBranches">
+            {r.branchWork.map((b) => (
+              <button
+                key={JSON.stringify([b.branches, b.pr])}
+                onClick={() =>
+                  open(
+                    b.shas.length
+                      ? {
+                          kind: "events",
+                          name: b.branches.join(", "),
+                          shas: b.shas,
+                        }
+                      : { kind: "pr", id: b.pr! },
+                  )
+                }
+              >
+                <span className={"wsStage " + (b.pr ? "" : "unopened")}>
+                  {b.pr ? refLabel(b.pr) + " · " : ""}
+                  {b.state}
+                </span>
+                <span>{b.branches.join(" · ")}</span>
+                <strong>{count(b.shas.length, "commit")}</strong>
+                <ChevronRight size={14} />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       <div className="rdGrid">
         <Timeline {...{ r, d, open, selectDay }} />
         <Stories {...{ r, d, open }} />
@@ -602,7 +698,7 @@ export function ReportPage({
           ))}
           {!d.people.length && "No linked contributors"}
         </div>
-        <Rating {...{ d, rate }} />
+        {rate && <Rating {...{ d, rate }} />}
       </section>
       {full && (
         <div className="dialogFoot">

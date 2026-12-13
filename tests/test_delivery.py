@@ -1,5 +1,6 @@
 """Exercise GitHub → report → local decisions with deterministic, isolated inputs."""
 
+import sqlite3
 import time
 from contextlib import closing
 from copy import deepcopy
@@ -1119,3 +1120,227 @@ def test_equal_shares_have_the_same_precision():
     items = [{"category": name} for name in ["Docs", "Tests", "Fix"] + ["Feature"] * 5]
     rows = reports.edition.distribution(items)
     assert [row["percent"] for row in rows] == [62.5, 12.5, 12.5, 12.5]
+
+
+def test_remote_branches_count_unique_shas_and_follow_the_pr_lifecycle(source):
+    fake, db = source
+    original = fake.pages
+    phase = "branch"
+    reads = []
+    work = dict(
+        sha="new",
+        author={"login": "helper"},
+        parents=[{"sha": "3"}],
+        html_url="https://example.com/commit/new",
+        commit={"message": "Build an activity chart", "committer": {"date": END}},
+    )
+
+    def pages(route, **kw):
+        if route == "/branches":
+            return original(route, **kw) + [
+                dict(name=name, commit={"sha": "new"})
+                for name in ("feature/chart", "dev/chart")
+            ]
+        if route == "/commits" and kw.get("sha") == "new":
+            reads.append(kw["sha"])
+            return [work, *original(route, **kw)]
+        if route == "/pulls/6/commits" and phase != "branch":
+            return [work]
+        if route == "/pulls" and phase == "merged":
+            rows = original(route, **kw)
+            if kw["state"] == "open":
+                return []
+            for row in rows:
+                if row["number"] == 6:
+                    row.update(
+                        state="closed",
+                        draft=False,
+                        merged_at=END,
+                        closed_at=END,
+                        merge_commit_sha="merge6",
+                    )
+            return rows
+        return original(route, **kw)
+
+    fake.pages = pages
+    first = delivery.sync(db, model=Model())
+    assert len(first["branchCommits"]) == 1
+    v = reports.project(first, scope="contributor", contributor="helper")
+    assert v["stats"]["merged"] == v["stats"]["changes"] == 0
+    assert v["edition"]["commits"] == 1 and v["edition"]["prs"] == 0
+    assert v["branchWork"] == [
+        dict(
+            branches=["dev/chart", "feature/chart"],
+            pr=None,
+            state="No PR",
+            shas=["new"],
+        )
+    ]
+    assert v["edition"]["items"][0]["section"] == "progress"
+    assert v["edition"]["items"][0]["commitAuthors"] == ["helper"]
+    assert "Build an activity chart" in reports.markdown(v)
+    assert "https://example.com/commit/new" in reports.markdown(v)
+    assert v["series"][4]["other"] == 1
+    phase = "draft"
+    draft = delivery.sync(db, model=Model())
+    assert not draft["branchCommits"]
+    v = reports.project(draft, scope="contributor", contributor="helper")
+    assert v["branchWork"][0]["pr"] == "p6" and v["edition"]["commits"] == 1
+    phase = "merged"
+    merged = delivery.sync(db, model=Model())
+    v = reports.project(merged, scope="contributor", contributor="helper")
+    assert (
+        v["edition"]["commits"] == 1
+        and not v["branchWork"]
+        and not v["stats"]["merged"]
+    )
+    assert reads == ["new"]
+    assert (
+        store.snapshot(db, NAME, first["version"])["branchCommits"]
+        == first["branchCommits"]
+    )
+
+
+def test_partial_branch_coverage_is_disclosed(source):
+    fake, db = source
+    original = fake.pages
+
+    def pages(route, **kw):
+        if route == "/branches":
+            return original(route, **kw) + [
+                dict(name="dev/missing", commit={"sha": "lost"})
+            ]
+        if route == "/commits" and kw.get("sha") == "lost":
+            raise RuntimeError("Branch disappeared")
+        return original(route, **kw)
+
+    fake.pages = pages
+    report = reports.project(delivery.sync(db, model=Model()))
+    assert report["sync"]["branchGaps"] == ["dev/missing"]
+    assert report["stats"]["merged"] == 2
+    assert "Incomplete branch coverage" in reports.markdown(report)
+
+
+def test_calendar_and_versions_do_not_reset_scope_or_count_unchanged_syncs(
+    client, source
+):
+    _, db = source
+    args = dict(repo=NAME, scope="contributor", contributor="bob")
+    first = client.get("/api/report", params=args).json()
+    query = {**args, "period": first["period"]}
+    history = "/api/report-history"
+    rows = client.get(history, params=args).json()
+    assert len({r["period"] for r in rows}) == len(rows)
+    assert {row["period"]: row["events"] for row in rows} == {
+        "weekly-2026-12-07": 2,
+        "daily-2026-12-11": 2,
+        "daily-2026-12-12": 0,
+    }
+    for _ in range(3):
+        delivery.sync(db, model=Model())
+    versions = client.get(history, params=query).json()
+    assert len(versions) == 1 and versions[0]["merged"] == 1
+    source[0].include_second = False
+    delivery.sync(db, model=Model())
+    assert (
+        client.get(
+            history, params={**query, "scope": "all", "contributor": ""}
+        ).status_code
+        == 422
+    )
+    team = client.get(history, params=dict(repo=NAME, period=first["period"])).json()
+    assert [v["merged"] for v in team] == [1, 2]
+
+
+def test_frozen_daily_report_and_export_survive_later_changes(client, monkeypatch):
+    args = dict(
+        repo=NAME,
+        period="daily-2026-12-12",
+        scope="mine",
+        version=client.get("/api/status").json()["version"],
+    )
+    original = client.post(
+        "/api/report", params={**args, "save": True}, headers=HEADERS
+    ).json()
+    assert original["edition"]["events"] == 0
+    export = client.get("/api/export", params=args).text
+    assert client.get("/api/report", params=args).json()["saved"]
+    assert (
+        not client.get("/api/report", params={**args, "scope": "all"})
+        .json()
+        .get("saved")
+    )
+    monkeypatch.setattr(server, "markdown", lambda view: "updated exporter")
+    monkeypatch.setattr(server, "project", lambda *args, **kw: {"unfrozen": True})
+    assert client.get("/api/export", params=args).text == export
+    assert (
+        client.get("/api/report", params=args).json()["edition"] == original["edition"]
+    )
+
+
+def test_read_only_sharing_is_pinned_explicit_and_reversible(client, monkeypatch):
+    from whatshipped import sharing
+
+    monkeypatch.setattr(
+        sharing.auth, "github", lambda *a, **kw: dict(id=2, login="bob")
+    )
+    args = dict(
+        repo=NAME,
+        period="weekly-2026-12-07",
+        scope="all",
+        version=client.get("/api/status").json()["version"],
+    )
+    text = client.get("/api/export", params=args).text
+    path = "/api/shared"
+    assert client.get(path).json() == []
+    payload = dict(login="bob", preview=text)
+    assert client.post(path, params=args, json=payload).status_code == 403
+    assert (
+        client.post(
+            path,
+            params=args,
+            json=dict(payload, preview="edited report"),
+            headers=HEADERS,
+        ).status_code
+        == 409
+    )
+    for _ in range(2):
+        assert (
+            client.post(path, params=args, json=payload, headers=HEADERS).status_code
+            == 200
+        )
+    (record,) = client.get(path).json()
+    assert record["sent"] and record["recipient"] == "bob"
+    uri = path + "/" + record["id"]
+    auth = client.app.state.auth
+    for uid, login in ((2, "bob"), (3, "charlie")):
+        auth.sessions[login] = Account(uid, login, "test", time.monotonic() + 60)
+        client.cookies.set(auth.cookie, login)
+        assert client.get("/api/report", params=args).status_code == 404
+        if uid == 2:
+            assert not client.get(path).json()[0]["sent"]
+            assert client.get(uri).text == text
+        else:
+            assert client.get(path).json() == []
+            assert client.get(uri).status_code == 404
+        assert client.post(uri + "/revoke", headers=HEADERS).status_code == 404
+    client.cookies.set(auth.cookie, "alice-test")
+    assert client.post(uri + "/revoke", headers=HEADERS).status_code == 200
+    client.cookies.set(auth.cookie, "bob")
+    assert client.get(uri).status_code == 404
+
+
+def test_old_worker_cannot_replace_branch_coverage_after_upgrade(source):
+    _, db = source
+    modern = delivery.sync(db, model=Model())
+    old = deepcopy(modern)
+    old.pop("branchCommits")
+    old.pop("branchGaps")
+    with pytest.raises(sqlite3.IntegrityError, match="branch coverage"), db:
+        store.publish(db, old, "GitHub sync")
+    assert store.snapshot(db, NAME)["version"] == modern["version"]
+    old["repo"] = "legacy/project"
+    with db:
+        store.publish(db, old, "GitHub sync")
+    assert "branchCommits" not in store.snapshot(db, old["repo"])
+    assert delivery.sync(db, model=Model())["version"] > modern["version"]

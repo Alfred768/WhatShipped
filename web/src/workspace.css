@@ -1,0 +1,246 @@
+.topbar .account {
+  padding: 3px 6px;
+  height: 40px;
+  gap: 4px;
+}
+.topbar .account span {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 650;
+  border-radius: 50%;
+  background: #f7eadd;
+  color: #824d2d;
+}
+.topbar .accountMenu {
+  top: calc(100% + 6px);
+  bottom: auto;
+  right: 0;
+  width: min(232px, 84vw);
+  z-index: 12;
+}
+.topbar .sessionIdentity {
+  border-bottom: 1px solid var(--border);
+  padding: 9px;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.sessionIdentity b {
+  display: block;
+  font-size: 14px;
+  color: var(--ink);
+  font-weight: 550;
+}
+.wsScope {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.wsScopeChoice,
+.wsRoster,
+.wsLog,
+.wsPublish summary,
+.wsPublish > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.wsScopeChoice h2 {
+  font-size: 13px;
+  font-weight: 550;
+  letter-spacing: 0;
+  color: #595653;
+  white-space: nowrap;
+}
+.wsScopeChoice .scopeToggle {
+  min-width: 0;
+  max-width: 100%;
+}
+.wsScopeChoice .scopeToggle button {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.wsScopeChoice .memberTrigger span {
+  max-width: 168px;
+}
+.wsRoster {
+  gap: 5px 9px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.wsRoster button {
+  color: var(--darkbrand);
+  font-weight: 500;
+}
+.wsRoster button + button::before {
+  content: "·";
+  color: #aba399;
+  margin-right: 9px;
+}
+.wsRoster button:hover,
+.wsLog:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.wsLog {
+  gap: 6px;
+}
+.wsWork h3 svg {
+  color: var(--brand);
+}
+.wsBranches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  column-gap: 24px;
+  max-height: 215px;
+  overflow: auto;
+  margin-top: 10px;
+}
+.wsBranches button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 10px;
+  min-width: 0;
+  border-top: 1px solid #eee9e4;
+  padding: 12px 0;
+  font-size: 13px;
+}
+.wsBranches button:hover {
+  color: var(--darkbrand);
+  background: #fffcf9;
+}
+.wsBranches button span:nth-child(2) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.wsBranches button strong,
+.wsBranches button svg {
+  color: var(--quiet);
+  flex-shrink: 0;
+}
+.wsBranches button strong {
+  font-size: 12px;
+  margin-left: auto;
+  font-weight: 500;
+}
+.wsStage {
+  padding: 3px 8px;
+  background: #edf3f9;
+  color: #345978;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.wsStage.unopened {
+  background: #fbf0e4;
+  color: var(--darkbrand);
+}
+.wsHistory .toggle {
+  width: fit-content;
+  max-width: 100%;
+}
+.wsHistory .toggle button {
+  font-size: 13px;
+}
+.wsHistory .listRow {
+  gap: 12px;
+}
+.wsHistory .listRow > span {
+  flex: 1;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.wsHistory .listRow small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.wsHistory .listRow b {
+  border-radius: 6px;
+  font-size: 11px;
+  background: #f6f4f2;
+  padding: 3px 7px;
+  font-weight: 550;
+  color: #655d54;
+}
+.wsHistory .listRow svg {
+  color: var(--brand);
+  flex-shrink: 0;
+}
+.wsHistory p,
+.wsPublish p {
+  margin: 16px 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #66615c;
+}
+.wsPublish {
+  border-top: 1px solid var(--border);
+  margin-top: 20px;
+  padding-top: 16px;
+}
+.wsPublish summary {
+  font-weight: 550;
+}
+.wsPublish input {
+  border: 1px solid var(--border);
+  min-width: 0;
+  flex: 1;
+  border-radius: 7px;
+  padding: 8px 10px;
+}
+.wsPublish > div {
+  flex-wrap: wrap;
+}
+.wsPublish p:empty {
+  display: none;
+}
+@media (max-width: 740px) {
+  .wsScopeChoice {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .wsScopeChoice .scopeToggle {
+    width: 100%;
+  }
+  .wsScopeChoice .scopeToggle button {
+    flex: 1 0 auto;
+    font-size: 12px;
+    padding-inline: 5px;
+  }
+  .wsScopeChoice .scopeToggle button.memberTrigger {
+    flex: 1 1 auto;
+  }
+  .wsBranches button {
+    gap: 6px;
+  }
+  .wsRoster {
+    width: 100%;
+  }
+}
+@media (max-width: 480px) {
+  .wsScopeChoice .scopeToggle button,
+  .wsHistory .toggle button {
+    font-size: 11px;
+    padding-inline: 4px;
+  }
+  .wsScopeChoice .memberTrigger svg:first-child {
+    display: none;
+  }
+  .wsBranches button {
+    font-size: 12px;
+  }
+  .wsBranches button strong {
+    font-size: 11px;
+  }
+}

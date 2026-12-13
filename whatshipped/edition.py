@@ -69,7 +69,9 @@ def rhythm(view):
         focus=focus,
         people=sorted(people, key=lambda login: (-people[login], login.casefold())),
         events=sum(bins),
-        commits=sum(e["kind"] in ("direct", "prCommit") for e in view["events"]),
+        commits=sum(
+            e["kind"] in ("direct", "prCommit", "branchCommit") for e in view["events"]
+        ),
         prs=len({e["id"] for e in view["events"] if e["id"].startswith("p")}),
     )
 
@@ -107,7 +109,13 @@ def items_for(view):
             id=k,
             label="#" + k[1:] if k.startswith("p") else k[1:9],
             url=p["url"] if p else by_id[k][0]["url"],
-            state=p["state"] if p else "direct" if k.startswith("c") else "PR",
+            state=p["state"]
+            if p
+            else "branch only"
+            if k.startswith("b")
+            else "direct"
+            if k.startswith("c")
+            else "PR",
             elapsed=merge_time(p),
             openedBy=p["author"] if p else None,
         )
@@ -129,7 +137,9 @@ def items_for(view):
                 if e["author"] and e["author"] != "[unlinked]"
             }
         )
-        source_commits = [e for e in events if e["kind"] in ("direct", "prCommit")]
+        source_commits = [
+            e for e in events if e["kind"] in ("direct", "prCommit", "branchCommit")
+        ]
         n = len(result) + 1
         result.append(
             dict(
@@ -182,6 +192,19 @@ def items_for(view):
             "landed",
             [e for k in g["ids"] for e in by_id[k]],
         )
+    branches = defaultdict(list)
+    for e in view["events"]:
+        if e["kind"] == "branchCommit":
+            branches[tuple(e["branches"])].append(e)
+    for names, entries in branches.items():
+        add(
+            [e["id"] for e in entries],
+            "Branch work · " + ", ".join(names),
+            entries[0]["title"],
+            "Other",
+            "progress",
+            entries,
+        )
     for k, events in by_id.items():
         if k in covered or not k.startswith("p"):
             continue
@@ -192,7 +215,11 @@ def items_for(view):
             continue
         p = pulls.get(k)
         own = view["scope"] == "all" or k in view["planIds"]
-        stage = "progress" if p and p["state"] in ("draft", "open") else "participation"
+        stage = (
+            "progress"
+            if (p and p["state"] in ("draft", "open")) or evidence[0].get("branches")
+            else "participation"
+        )
         title = (
             p["title"]
             if p and own
@@ -351,6 +378,12 @@ def build(view, db, editor):
     )
     if view["activitySummary"] and not stats["changes"]:
         closing = view["activitySummary"]
+    if view.get("branchWork") and not view["activitySummary"]:
+        closing += (
+            " "
+            + count(sum(len(b["shas"]) for b in view["branchWork"]), "commit")
+            + " on work in progress."
+        )
     key = feedback_key(
         view["repo"],
         view["period"],
