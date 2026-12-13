@@ -1,6 +1,6 @@
 # How WhatShipped reported its own development
 
-[Issue status](../README.md#issue-status) · [Project milestones](../objectives.json) · [Regression tests](../tests/test_delivery.py) · [Open question on branch scale](#scaling-branch-collection)
+[Documentation](README.md) · [Issue status](../README.md#issue-status) · [Project milestones](../objectives.json) · [Regression tests](../tests/test_delivery.py) · [Open question on branch scale](#scaling-branch-collection)
 
 An engineering lead asks what changed this week and which work is still open. Start with **Reports** to see what reached the default branch. Open **Planned vs shipped** to check which changes support a goal and inspect the evidence behind the association.
 
@@ -63,11 +63,11 @@ The project owner found that a single-author report obscured which account was s
 | [#15 · The repository has no plan](https://github.com/Alfred768/WhatShipped/issues/15) | [Allow local milestones with optional evidence](https://github.com/Alfred768/WhatShipped/commit/f72790b5d9009d9008eb6fb9825f165fb99348f1) | `test_local_plan_scope_evidence_refresh_and_history` |
 | [#16 · A daily warning appeared on the weekly report](https://github.com/Alfred768/WhatShipped/issues/16) | [Limit warnings to the affected report](https://github.com/Alfred768/WhatShipped/commit/6be3ae0487e3489291c36d81ce7e85563295e105) | `test_failed_brief_does_not_mark_other_dates_or_scopes` |
 
-The December 12 snapshots show two stages of the process. #13 demonstrates a merge reaching the report after sync. #17 demonstrates feedback reaching a tested draft. The draft was still open at the time of the walkthrough.
+The December 12 snapshots show two stages of the process. #13 demonstrates a merge reaching the report after sync. #17 demonstrates feedback reaching a tested draft. PR #17 later merged and closed issues #14, #15 and #16.
 
-By December 13, [#18](https://github.com/Alfred768/WhatShipped/issues/18) and [draft #19](https://github.com/Alfred768/WhatShipped/pull/19) separated GitHub sign-in from the reporting scope. [Draft #20](https://github.com/Alfred768/WhatShipped/pull/20) addressed a weekly report that omitted another contributor's commits. In the [Dec 7–13 example](../README.md#whose-work-is-this), `@codex` had two commits on Friday and six on Saturday, with zero authored merges. The test `test_contributor_commits_match_daily_weekly_picker_chart_and_export` checks that the same evidence reaches each view.
+By December 13, [#18](https://github.com/Alfred768/WhatShipped/issues/18) and [PR #19](https://github.com/Alfred768/WhatShipped/pull/19) separated GitHub sign-in from the reporting scope. [PR #20](https://github.com/Alfred768/WhatShipped/pull/20) addressed a weekly report that omitted another contributor's commits. In the [Dec 7–13 example](../README.md#whose-work-is-this), `@codex` had two commits on Friday and six on Saturday, with zero authored merges. The test `test_contributor_commits_match_daily_weekly_picker_chart_and_export` checks that the same evidence reaches each view.
 
-The next gap appeared before a PR existed. A manager could see the last merge while an engineer had already pushed several revisions. The [branch example](../README.md#work-before-a-pull-request) shows how two pushes changed activity while delivery stayed flat. That fix raised a separate question about collection cost.
+The next gap appeared before a PR existed. A manager could see the last merge while an engineer had already pushed several revisions. [PR #24](https://github.com/Alfred768/WhatShipped/pull/24) added branch-only work. The [branch example](../README.md#work-before-a-pull-request) shows how two pushes changed activity while delivery stayed flat. That fix raised a separate question about collection cost.
 
 ## Reproduce the checks
 
@@ -89,34 +89,13 @@ In the running app, choose **Report history → Weekly** to find a date, then **
 
 ## Scaling branch collection
 
-**Open · P1 before a large-repository pilot.** Looking at the OpenAI Codex repository, the project owner asked how to keep pre-PR evidence useful and affordable across thousands of branches. The 4,000-branch case below is a simulation. A team lead needs the few outcomes that changed. An engineer may need a single pushed commit buried among inactive branches.
+The collector still lists every branch. [`branch_work`](../whatshipped/collector.py) caches history by repository, window start and tip SHA. When the five-week window moves on Monday, unchanged tips can become cache misses. A contributor filter runs after collection.
 
-### Where the cost comes from
-
-Every sync lists branches. [`branch_work`](../whatshipped/collector.py) caches history by repository, window start and tip SHA. Unchanged tips benefit within the same window. When the five-week window advances on Monday, those cache keys change, even if no one pushed. Filtering by contributor happens after collection. Choosing **My work** therefore does not shrink the initial scan.
-
-On December 13 we exercised [`GitHub.pages`](../whatshipped/source.py) and `branch_work` in memory with a stubbed request method and SQLite. The fixture had one default branch and 3,999 distinct other tips, no PRs and an empty response to each history query. We kept the same cache for all four runs with full refresh disabled.
-
-| Simulated run | Branch list calls | Branch history calls |
-| --- | ---: | ---: |
-| First import | 41 | 3,999 |
-| Same window, no changes | 41 | 0 |
-| Same window, 30 tips moved | 41 | 30 |
-| Window advanced by one week, no further changes | 41 | 3,999 |
-
-The pagination loop reads 40 full pages of 100 and makes one final empty request. These are local call counts for two collection steps. No requests went to GitHub or DeepSeek. The counts exclude mainline, PR and issue reads. A real import can hit the [existing volume limits](../README.md#verification-and-limits) first. Only work items in the selected report reach the report summarizer.
-
-### Next experiment
-
-1. Give mainline updates and PRs priority. Try a fixed request budget for branch-only history and let engineers follow important branches explicitly. Keep polling available for public repositories where the user cannot install an integration.
-2. Compare reusing cached commit histories across weeks with today's window-based cache. Reapply date filters and reconcile against new PRs and merges. Preserve each SHA once, including when a branch becomes a draft PR.
-3. Show how many branches were checked, deferred or unavailable. Group team updates by outcome and keep commit links available on demand.
-
-**Acceptance check.** Repeat the four runs above with a declared request budget and at least one known branch-only commit. Verify that moving the window alone avoids reloading every tip, a deferred branch is labeled as missing coverage, and the tracked commit appears once before and after its PR opens. Only a merge into the default branch increases the merged-PR count. These changes are pending.
+[Issue #21](https://github.com/Alfred768/WhatShipped/issues/21) holds the 4,000-branch simulation, request counts, proposed budget and acceptance checks. The simulation measured calls to a local stub. The large-repository fix is still open.
 
 ## Scaling to multiple teams
 
-This is a proposed design for 500 repositories. The demo uses one local process and a separate workspace for each signed-in GitHub account.
+This is a proposed design for 500 repositories. [Issue #22](https://github.com/Alfred768/WhatShipped/issues/22) covers the team library experience and [issue #23](https://github.com/Alfred768/WhatShipped/issues/23) covers permissions, ingestion and recovery. The demo uses one local process and a separate workspace for each signed-in GitHub account.
 
 - Extend browser sign-in to enforce repository and team access before fetching evidence, building a rollup or exporting a report. A personal filter alone cannot enforce those boundaries.
 - Use GitHub App events to queue work by repository. Deduplicate deliveries, coalesce bursts, retry within rate limits and periodically reconcile with GitHub to recover missed events.
