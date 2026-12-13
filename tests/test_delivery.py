@@ -1,5 +1,6 @@
 """Exercise GitHub → report → local decisions with deterministic, isolated inputs."""
 
+import time
 from contextlib import closing
 from copy import deepcopy
 
@@ -7,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from whatshipped import collector, delivery, reports, server, store
+from whatshipped.auth import Account
 from whatshipped.repository import identify, repo_name
 
 URL = "http://127.0.0.1:8787"
@@ -165,14 +167,19 @@ def source(tmp_path, monkeypatch):
     fake = GitHub()
     monkeypatch.setattr(collector, "GitHub", lambda cfg: fake)
     monkeypatch.setattr(collector, "utc", lambda: NOW)
-    with closing(store.database()) as db:
+    with closing(store.database(tmp_path / "accounts" / "1")) as db:
         yield fake, db
 
 
 @pytest.fixture
 def client(source):
     delivery.sync(source[1], model=Model())
-    with TestClient(server.create(False), base_url=URL) as c:
+    app = server.create(False)
+    app.state.auth.sessions["alice-test"] = Account(
+        1, "alice", "test-token", time.monotonic() + 60
+    )
+    with TestClient(app, base_url=URL) as c:
+        c.cookies.set(app.state.auth.cookie, "alice-test")
         yield c
 
 
@@ -326,10 +333,10 @@ def test_unlinking_an_issue_removes_only_its_inherited_goal(client):
 
 
 def test_public_repository_switch(client, monkeypatch):
-    monkeypatch.setattr(server, "identify", lambda name: {"full_name": name})
+    monkeypatch.setattr(server, "identify", lambda name, api: {"full_name": name})
     starts = []
     monkeypatch.setattr(
-        server.Worker, "start", lambda self: starts.append(self.cfg["project"])
+        server.Worker, "start", lambda self, account: starts.append(self.cfg["project"])
     )
     assert (
         client.post(

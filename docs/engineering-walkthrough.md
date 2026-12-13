@@ -22,7 +22,7 @@ The last snapshot contained eight PR openings and twelve first-parent commits. T
 
 | Step | Read this code | Check this behavior |
 | --- | --- | --- |
-| Start a sync | [server.py](../whatshipped/server.py) · `Worker.start` | Startup, the 15-minute timer and **Sync GitHub** use the same worker. Its lock prevents overlapping syncs for one repository in this process. |
+| Start a sync | [server.py](../whatshipped/server.py) · `Worker.start` | Sign-in, the 15-minute timer and **Sync GitHub** use the same worker. Its lock prevents overlapping syncs for one account and repository in this process. |
 | Find changed work | [collector.py](../whatshipped/collector.py) · `collect`, `direct_commits` | Read recent activity and older open work. Reuse eligible merged PR details when update time, head SHA and merge time match. Walk first parents and check PR associations before counting direct commits. |
 | Recover project context | [repository.py](../whatshipped/repository.py) · `project_plan` and [collector.py](../whatshipped/collector.py) · `connect` | Read GitHub milestones and a plan file at the default branch revision. Resolve local issue references, assignments and explicit goal tags against known targets. |
 | Write the brief | [delivery.py](../whatshipped/delivery.py) · `timeline`, `work`, `write_brief` | Separate merged PRs and direct commits from other events. Send up to 14 mainline changes per batch. Require every input ID exactly once across the groups. |
@@ -72,9 +72,9 @@ The three tests cover a new merge counted once, a failed summary that keeps ever
 
 ## Scaling to multiple teams
 
-This is a proposed design for 500 repositories. The demo runs locally for one user.
+This is a proposed design for 500 repositories. The demo uses one local process and a separate workspace for each signed-in GitHub account.
 
-- Authenticate each viewer and enforce repository and team access before fetching evidence, building a rollup or exporting a report. A personal filter alone cannot enforce those boundaries.
+- Extend browser sign-in to enforce repository and team access before fetching evidence, building a rollup or exporting a report. A personal filter alone cannot enforce those boundaries.
 - Use GitHub App events to queue work by repository. Deduplicate deliveries, coalesce bursts, retry within rate limits and periodically reconcile with GitHub to recover missed events.
 - Store versioned events and review decisions in a shared database. Rebuild only affected reporting periods, then combine authorized repository reports into team views. Track sync lag, duplicate events and failed summaries.
 - Keep the evidence check visible. A reviewer should still be able to open a team-level outcome and find the exact PRs they are allowed to read.

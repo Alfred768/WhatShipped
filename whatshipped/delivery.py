@@ -242,10 +242,12 @@ def briefs(db, model, r, phase):
             )
 
 
-def sync(db, config=None, phase=lambda _: None, full=False, model=None):
+def sync(
+    db, config=None, phase=lambda _: None, full=False, model=None, *, account=None
+):
     config = config or store.settings()
     model = model or DeepSeek()
-    report = collect(db, config, phase, full=full)
+    report = collect(db, config, phase, full=full, account=account)
     report["events"] = timeline(report)
     briefs(db, model, report, phase)
     report.update(

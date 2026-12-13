@@ -13,7 +13,7 @@ A merge establishes that code reached the default branch. A release, a successfu
 
 ## Whose work is this?
 
-A repository URL selects a public data source. The server reads the account from GitHub’s authenticated user endpoint at sync time. **My work** shows that login and the share of changes attributed to it during the selected period. The two views can match on a single-author project. They filter the same public repository and confer no team permissions. An account with no activity gets an empty personal report.
+A repository URL selects a public data source. Sign in through GitHub in the browser. WhatShipped verifies the account with GitHub’s authenticated user endpoint and checks it again at sync time. Pasting a repository URL cannot change that identity. **My work** shows that login and the share of changes attributed to it during the selected period. The two views can match on a single-author project. They filter the same public repository and confer no team permissions. An account with no activity gets an empty personal report.
 
 A merge belongs to the PR author. Direct commits use the GitHub login, with unlinked Git display names excluded from personal totals. Reviews and commits to others’ PRs count as participation. A commit shared between PRs appears once in that activity. The personal AI brief covers mainline work. Participation is listed separately with links. A repository can contain work outside the imported window.
 
@@ -27,7 +27,7 @@ In **Planned vs shipped → Add milestone**, start from an open issue, an unassi
 
 ## Run locally
 
-Use Git, GitHub CLI, uv and Node.js 24 with npm. The installer uses Python 3.13 through uv. Sign in to GitHub CLI once with `gh auth login` if needed. The app has no separate login. Keep it on the loopback interface.
+Use Git, uv and Node.js 24 with npm. The installer uses Python 3.13 through uv. Keep the service on the loopback interface. The web dashboard uses GitHub browser authorization, independently of any GitHub CLI session.
 
 Put `DEEPSEEK_API_KEY` and optionally `MODEL_ID` in a local `.env` at the project root. The default model is `deepseek-flash`. The existing local aliases `key` and `KEY` also work. Keep credentials out of Git. With no key, GitHub records are available and the UI identifies any missing AI summary.
 
@@ -35,7 +35,18 @@ Put `DEEPSEEK_API_KEY` and optionally `MODEL_ID` in a local `.env` at the projec
 ./start.command
 ```
 
-Open [WhatShipped](http://127.0.0.1:8787/reports). The first run installs dependencies and builds the UI. Run `bash scripts/setup` to rebuild from scratch. The dashboard refreshes from GitHub on startup, every 15 minutes while running, and on **Sync GitHub**. The last published version stays visible during sync. Click the sync time to inspect branches, updated PRs, model requests, cache hits and receipts.
+1. Open the address printed at startup. The default is [port 8787](http://127.0.0.1:8787/reports). If an earlier process already occupies it, the launcher tries [port 8788](http://127.0.0.1:8788/reports). Keep the terminal open. The first run installs dependencies and builds the UI.
+2. On a new installation, sign in to GitHub in the same browser first. Return to WhatShipped and choose **Set up GitHub sign-in**. If GitHub shows **Confirm access**, verify your account on GitHub. Review and create the private GitHub App. This one-time [manifest registration](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) requests no additional permissions or webhooks. The server keeps the client ID and secret in a local owner-only file under the ignored runtime directory.
+3. Choose **Sign in with GitHub** or continue directly from registration. Confirm the account on GitHub. The browser returns to the dashboard after authorization. Open **Integration → Add Integration** to select one of your 100 most recently pushed public repositories or enter another public URL.
+4. Switch between **All contributors** and **My work**. To switch accounts, use **Sign out** in the account menu and sign in again. Each account gets separate SQLite storage for connected repositories, report history, model cache and review decisions. A fresh account starts with the public WhatShipped example.
+
+Each setup or sign-in request lasts ten minutes. If GitHub shows an invalid manifest or a blank app form before creation, return to the local dashboard and start setup again. Reloading GitHub's registration URL loses the form data. If you already created the app, check its settings before creating another.
+
+An existing GitHub app can supply `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in the local `.env` instead of the registration flow. Register the exact callback URL for the chosen port, e.g. `http://127.0.0.1:8787/auth/callback`. Do not commit credentials. Use the same browser and host for the whole flow.
+
+[Sign-in](whatshipped/auth.py) uses single-use state bound to an HttpOnly browser cookie and a PKCE challenge. The browser receives an opaque session cookie. Access tokens stay in server memory. Sessions end on logout, server restart or expiry after at most eight hours. Signing out ends the local session. You can revoke the app separately in GitHub settings. Stop older unauthenticated builds before sharing a computer. The new service does not expose legacy databases through the dashboard.
+
+Sync runs on sign-in, every 15 minutes while a session is active, and on **Sync GitHub**. A sync already in progress may finish after sign-out. The last published version stays visible during sync. Click the sync time to inspect branches, updated PRs, model requests, cache hits and receipts.
 
 The default repository is [Alfred768/WhatShipped](https://github.com/Alfred768/WhatShipped). The Integration page lists public projects with their import counts and sync status. Connecting one stores its name locally and enables periodic refresh. Selected public titles, PR descriptions, commit subjects, issue titles and project goals go to DeepSeek for the report. API usage can incur charges. The dashboard does not send source files. Its GitHub access is read-only.
 
@@ -57,7 +68,7 @@ On Dec 12, 2026, WhatShipped reported on its own development. Before [PR #13](ht
 
 ## How the brief is produced
 
-- [Collector](whatshipped/collector.py) reads paginated GitHub API results through the authenticated CLI, walks first parents and reuses unchanged merged-PR details. It fetches open work, the current week and four previous calendar weeks. The project time zone is America/New_York.
+- [Collector](whatshipped/collector.py) reads paginated GitHub API results with the signed-in user's token, walks first parents and reuses unchanged merged-PR details. It fetches open work, the current week and four previous calendar weeks. The project time zone is America/New_York.
 - [Project context](whatshipped/repository.py) reads GitHub milestones and an optional `objectives.json` or `docs/GOALS.json` at the default branch SHA. Work IDs, issue references, GitHub assignments and explicit goal tags can supply links. Links show association, not proof of completion.
 - [Summarization](whatshipped/delivery.py) sends groups of up to 14 mainline changes to DeepSeek for concise English summaries and suggested matches. Each group must reference known inputs and each change must appear once. The server supplies URLs, counts and status. Invalid output falls back to original entries. A source reference identifies what the model used. Readers should check the linked diff before relying on a detailed claim.
 - [Storage](whatshipped/store.py) keeps local SQLite snapshots, model responses and review decisions. Repeated model inputs reuse a cached response. Rejections and confirmations apply to matching source and target versions. A stale browser cannot overwrite a newer decision. Changing a link recomputes the grouping and plan without rewriting the underlying work summary.
@@ -92,11 +103,13 @@ The next walkthrough and sync checks led to three issues. [PR #17](https://githu
 | A second repository had no project plan. | Let the reader draft a milestone and choose supporting evidence. | [Issue #15](https://github.com/Alfred768/WhatShipped/issues/15) |
 | One invalid daily answer put a warning on a healthy weekly report. | Show the fallback warning only for the affected selection. | [Issue #16](https://github.com/Alfred768/WhatShipped/issues/16) |
 
+A subsequent [identity issue](https://github.com/Alfred768/WhatShipped/issues/18) led to GitHub browser sign-in. [Authentication tests](tests/test_github_login.py) check callback handling, sign-out and separate reports for two accounts with a simulated provider.
+
 The regression suite uses isolated test data for multi-author and error cases. The walkthrough documents feedback from the project owner. A team pilot would be a separate validation step.
 
 ## Scope and future work
 
-The demo focuses on **Reports** and **Planned vs shipped**. A hosted version would need per-user GitHub sign-in, organization and team permissions enforced on the server, and access checks before combining reports across teams. The [engineering walkthrough](docs/engineering-walkthrough.md#scaling-to-multiple-teams) outlines that design.
+The demo focuses on **Reports** and **Planned vs shipped**. The local server separates browser accounts by verified numeric GitHub ID. A hosted version would need organization and team permissions enforced on the server and access checks before combining reports across teams. The [engineering walkthrough](docs/engineering-walkthrough.md#scaling-to-multiple-teams) outlines that design.
 
 ## Verification and limits
 
@@ -110,4 +123,4 @@ npm run build --prefix web
 
 Tests use isolated fixtures. They cover discovering a new merge, calendar boundaries, PR and commit overlap, personal filtering, failed model responses, repository isolation, local corrections, undo and stale snapshots. The live dashboard has no fixture data path.
 
-This is a single-user, local demo for small public repositories. A sync stops if the selected activity exceeds 500 PRs, 500 issue records including PRs, or 500 first-parent commits. Task history reflects available GitHub data and may miss older reopens or edits. The UI shows the latest 30 saved versions per repository. Earlier saved data remains in local SQLite. The app supports manual sharing, with no external email or Slack deliveries. It uses GitHub Issues as the task tracker. It does not infer deployment, score engineers or replicate a third party's private ranking or prompting logic.
+This is a single-process, local demo for small public repositories. Browser accounts are isolated within the app. Anyone with direct access to the host's files may still read local data. A sync stops if the selected activity exceeds 500 PRs, 500 issue records including PRs, or 500 first-parent commits. Task history reflects available GitHub data and may miss older reopens or edits. The UI shows the latest 30 saved versions per repository. Earlier saved data remains in local SQLite. The app supports manual sharing, with no external email or Slack deliveries. It uses GitHub Issues as the task tracker. It does not infer deployment, score engineers or replicate a third party's private ranking or prompting logic.

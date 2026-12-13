@@ -242,17 +242,29 @@ export const params = (r: Report) =>
     period: r.period,
     scope: r.scope,
   }).toString();
+let accountId: number | null = null;
+export function bindAccount(id: number | null) {
+  accountId = id;
+}
+export function identityHeaders(): Record<string, string> {
+  return accountId === null ? {} : { "X-WS-Account": String(accountId) };
+}
 export async function api<T>(url: string, body?: unknown): Promise<T> {
-  const res = await fetch(
-    "/api/" + url,
-    body !== undefined
-      ? {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-WhatShipped": "1" },
-          body: JSON.stringify(body),
-        }
-      : { cache: "no-store" },
-  );
+  const res = await fetch("/api/" + url, {
+    cache: "no-store",
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      ...identityHeaders(),
+      ...(body === undefined
+        ? {}
+        : { "Content-Type": "application/json", "X-WhatShipped": "1" }),
+    },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 401 && url !== "session") {
+    window.location.replace("/reports");
+    throw Error("Sign in with GitHub.");
+  }
   if (!res.ok) {
     const problem = (await res.json().catch(() => null))?.detail;
     throw Error(

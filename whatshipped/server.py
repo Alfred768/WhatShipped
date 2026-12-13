@@ -5,21 +5,28 @@ import logging
 import os
 import threading
 import time
+import socket
 from contextlib import asynccontextmanager, closing
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import delivery, store
+from .auth import Account, GitHubLogin
 from .model import DeepSeek
 from .reports import markdown, project
 from .repository import identify, repo_name
-from .source import clean, utc
+from .source import GitHub, clean, utc
 
-WEB = store.ROOT / "web" / "dist"
+WEB = store.ROOT / "web" / "dist" / "signed-in"
 INTERVAL = 15 * 60
 
 
@@ -59,18 +66,18 @@ class Worker:
     def step(self, phase):
         self.phase = phase
 
-    def start(self, full=False):
+    def start(self, account: Account, full=False):
         if not self.guard.acquire(blocking=False):
             return False
         self.phase = "Connecting to GitHub"
         self.error = None
-        threading.Thread(target=self.job, args=(full,), daemon=True).start()
+        threading.Thread(target=self.job, args=(account, full), daemon=True).start()
         return True
 
-    def job(self, full):
+    def job(self, account, full):
         try:
-            with closing(store.database()) as db:
-                delivery.sync(db, self.cfg, self.step, full)
+            with closing(store.database(account.home)) as db:
+                delivery.sync(db, self.cfg, self.step, full, account=account)
         except Exception as exc:
             self.error = (
                 str(exc)[:160]
@@ -79,7 +86,7 @@ class Worker:
                 else "Sync stopped · " + type(exc).__name__
             )
             logging.warning("%s", self.error)
-            with closing(store.database()) as db, db:
+            with closing(store.database(account.home)) as db, db:
                 db.execute(
                     "INSERT INTO attempts(repo,at,result) VALUES(?,?,?)",
                     (self.cfg["project"], utc(), self.error),
@@ -94,35 +101,43 @@ class Connection(BaseModel):
     name: str = Field(min_length=3, max_length=160)
 
 
-def create(start_sync=True):
+def create(start_sync=True, *, port=8787):
+    auth = GitHubLogin(port)
     cfg = store.settings()
     default = cfg["project"]
     workers = {}
     lock = threading.Lock()
 
-    def worker(name):
+    def worker(account, name):
+        key = (account.id, name)
         with lock:
-            if name not in workers:
-                with closing(store.database()) as db:
+            if key not in workers:
+                with closing(store.database(account.home)) as db:
                     if name not in store.repositories(db):
                         raise HTTPException(404, "Select a connected repository")
-                workers[name] = Worker(dict(cfg, project=name))
-            return workers[name]
+                workers[key] = Worker(dict(cfg, project=name))
+            return workers[key]
+
+    def on_login(account):
+        if start_sync:
+            with closing(store.database(account.home)) as db:
+                names = store.repositories(db)
+            for name in names:
+                worker(account, name).start(account)
 
     @asynccontextmanager
     async def lifespan(app):
         async def poll():
             while True:
                 await asyncio.sleep(10)
-                for w in list(workers.values()):
-                    if time.monotonic() >= w.next:
-                        w.start()
+                active = auth.active()
+                with lock:
+                    current = list(workers.items())
+                for key, w in current:
+                    user = active.get(key[0])
+                    if user and time.monotonic() >= w.next:
+                        w.start(user)
 
-        if start_sync:
-            with closing(store.database()) as db:
-                names = store.repositories(db)
-            for name in names:
-                worker(name).start()
         task = asyncio.create_task(poll()) if start_sync else None
         try:
             yield
@@ -130,12 +145,26 @@ def create(start_sync=True):
             if task:
                 task.cancel()
 
-    app = FastAPI(title="WhatShipped", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(
+        title="WhatShipped",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+    auth.routes(app, on_login)
+    app.state.auth = auth
 
     @app.middleware("http")
     async def local(request: Request, call_next):
         host = request.headers.get("host", "")
-        allowed = {"127.0.0.1:8787", "localhost:8787"}
+        allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        if (
+            host == f"localhost:{port}"
+            and request.method == "GET"
+            and request.url.path in ("/", "/reports")
+        ):
+            return RedirectResponse(auth.origin + "/reports", 307)
         if host not in allowed or (
             request.method != "GET"
             and (
@@ -144,23 +173,42 @@ def create(start_sync=True):
             )
         ):
             return JSONResponse({"detail": "Local dashboard only"}, 403)
+        path = request.url.path
+        if path.startswith("/api/") and path not in {
+            "/api/session",
+            "/api/auth/start",
+            "/api/auth/register",
+            "/api/auth/logout",
+        }:
+            account = auth.current(request)
+            if account is None or request.headers.get(
+                "x-ws-account", str(account.id)
+            ) != str(account.id):
+                return JSONResponse(
+                    {"detail": "Sign in with GitHub."},
+                    401,
+                    headers={"Cache-Control": "no-store"},
+                )
+            request.state.account = account
         resp = await call_next(request)
         resp.headers.update(
             {
                 "Cache-Control": "no-store",
                 "X-Frame-Options": "DENY",
+                "Referrer-Policy": "no-referrer",
                 "X-Content-Type-Options": "nosniff",
-                "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'",
+                "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'self' https://github.com",
             }
         )
         return resp
 
     @app.get("/api/repositories")
-    def repository_list():
-        with closing(store.database()) as db:
+    def repository_list(request: Request):
+        account = request.state.account
+        with closing(store.database(account.home)) as db:
             rows = []
             for name in store.repositories(db):
-                w = worker(name)
+                w = worker(account, name)
                 r = store.snapshot(db, name)
                 rows.append(
                     dict(
@@ -175,27 +223,32 @@ def create(start_sync=True):
             return rows
 
     @app.post("/api/repositories")
-    def connect(spec: Connection):
+    def connect(request: Request, spec: Connection):
+        account = request.state.account
         try:
-            name = identify(repo_name(spec.name))["full_name"]
+            name = repo_name(spec.name)
+            name = identify(name, GitHub(dict(cfg, project=name), token=account.token))[
+                "full_name"
+            ]
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
         except RuntimeError:
             raise HTTPException(
                 422, "Cannot access a public GitHub repository with that name."
             ) from None
-        with closing(store.database()) as db, db:
+        with closing(store.database(account.home)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             names = store.repositories(db)
             if name not in names:
                 store.put(db, "repos", names + [name])
-        worker(name).start()
+        worker(account, name).start(account)
         return dict(repo=name)
 
     @app.get("/api/status")
-    def status(repo: str = default):
-        w = worker(repo)
-        with closing(store.database()) as db:
+    def status(request: Request, repo: str = default):
+        account = request.state.account
+        w = worker(account, repo)
+        with closing(store.database(account.home)) as db:
             history = store.history(db, repo)
             names = store.repositories(db)
         return dict(
@@ -212,13 +265,15 @@ def create(start_sync=True):
 
     @app.get("/api/report")
     def report(
+        request: Request,
         repo: str = default,
         period: str | None = None,
         scope: Literal["all", "mine"] = "all",
         version: int | None = None,
     ):
-        worker(repo)
-        with closing(store.database()) as db:
+        account = request.state.account
+        worker(account, repo)
+        with closing(store.database(account.home)) as db:
             r = store.snapshot(db, repo, version)
         if not r:
             raise HTTPException(404, "Snapshot unavailable")
@@ -229,21 +284,23 @@ def create(start_sync=True):
 
     @app.get("/api/export", response_class=PlainTextResponse)
     def export(
+        request: Request,
         repo: str = default,
         period: str | None = None,
         scope: Literal["all", "mine"] = "all",
         version: int | None = None,
     ):
-        return markdown(report(repo, period, scope, version))
+        return markdown(report(request, repo, period, scope, version))
 
     @app.post("/api/sync", status_code=202)
-    def sync(repo: str = default, full: bool = False):
-        return {"started": worker(repo).start(full)}
+    def sync(request: Request, repo: str = default, full: bool = False):
+        account = request.state.account
+        return {"started": worker(account, repo).start(account, full)}
 
-    def edit_plan(repo, version, **options):
-        worker(repo)
+    def edit_plan(account, repo, version, **options):
+        worker(account, repo)
         try:
-            with closing(store.database()) as db:
+            with closing(store.database(account.home)) as db:
                 return {"version": store.local_milestone(db, repo, version, **options)}
         except LookupError:
             raise HTTPException(
@@ -253,8 +310,9 @@ def create(start_sync=True):
             raise HTTPException(422, str(exc)) from None
 
     @app.post("/api/milestones")
-    def add_milestone(draft: LocalMilestone, repo: str = default):
+    def add_milestone(request: Request, draft: LocalMilestone, repo: str = default):
         return edit_plan(
+            request.state.account,
             repo,
             draft.version,
             name=draft.name,
@@ -263,14 +321,17 @@ def create(start_sync=True):
         )
 
     @app.post("/api/milestones/{target}/remove")
-    def remove_milestone(target: str, ref: SnapshotVersion, repo: str = default):
-        return edit_plan(repo, ref.version, remove=target)
+    def remove_milestone(
+        request: Request, target: str, ref: SnapshotVersion, repo: str = default
+    ):
+        return edit_plan(request.state.account, repo, ref.version, remove=target)
 
     @app.post("/api/match")
-    def match(choice: Match, repo: str = default):
-        worker(repo)
+    def match(request: Request, choice: Match, repo: str = default):
+        account = request.state.account
+        worker(account, repo)
         try:
-            with closing(store.database()) as db:
+            with closing(store.database(account.home)) as db:
                 return {
                     "version": store.match(
                         db, repo, choice.version, choice.pr, choice.target
@@ -282,10 +343,11 @@ def create(start_sync=True):
             ) from None
 
     @app.post("/api/review")
-    def review(vote: Vote, repo: str = default):
-        worker(repo)
+    def review(request: Request, vote: Vote, repo: str = default):
+        account = request.state.account
+        worker(account, repo)
         try:
-            with closing(store.database()) as db:
+            with closing(store.database(account.home)) as db:
                 v = store.review(
                     db, repo, vote.version, vote.key, vote.action, clean(vote.reason)
                 )
@@ -310,4 +372,10 @@ if __name__ == "__main__":
     import uvicorn
 
     os.umask(0o077)
-    uvicorn.run(create(), host="127.0.0.1", port=8787, access_log=False)
+    port = int(os.environ.get("WHATSHIPPED_PORT", "8787"))
+    if port == 8787 and "WHATSHIPPED_PORT" not in os.environ:
+        with socket.socket() as sock:
+            if sock.connect_ex(("127.0.0.1", port)) == 0:
+                port = 8788
+    print(f"WhatShipped · http://127.0.0.1:{port}/reports", flush=True)
+    uvicorn.run(create(port=port), host="127.0.0.1", port=port, access_log=False)

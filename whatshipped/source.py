@@ -194,15 +194,21 @@ def assemble(config, pr, files, tickets, gaps=()):
 
 
 class GitHub:
-    def __init__(self, config):
+    def __init__(self, config, *, token=None):
         self.config = config
         name = config["project"]
         if not re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", name):
             raise ValueError("Expected owner/repository")
         self.root = "https://api.github.com/repos/" + name
-        self.token = os.environ.get("WHATSHIPPED_GITHUB_TOKEN", "")
+        self.token = (
+            token
+            if token is not None
+            else os.environ.get("WHATSHIPPED_GITHUB_TOKEN", "")
+        )
         self.use_cli = (
-            os.environ.get("WHATSHIPPED_USE_GH", "1") == "1" and not self.token
+            token is None
+            and os.environ.get("WHATSHIPPED_USE_GH", "1") == "1"
+            and not self.token
         )
 
     def get(self, route, **query):
