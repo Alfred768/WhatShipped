@@ -3,7 +3,6 @@ import {
   ArrowUpRight,
   ChevronLeft,
   Sparkles,
-  Share2,
   Check,
   Copy,
   Download,
@@ -25,17 +24,20 @@ import {
   clock,
   labels,
   changes,
+  eventsInBin,
+  exportText,
   refLabel,
   duration,
   type View,
   type Status,
   type Report,
 } from "./data";
-import { summary } from "./ReportPage";
 import { LocalMilestone, RemoveMilestone } from "./LocalMilestone";
 import { LinkDecision, PullRow, targetName, type Vote } from "./Plan";
 
+import { ReportPage } from "./ReportPage";
 type Props = {
+  rate: (useful: boolean | null) => Promise<void>;
   view: View;
   open: (v?: View) => void;
   r: Report;
@@ -184,121 +186,23 @@ function Connected({ r, open, showReport }: Props) {
     </>
   );
 }
-function Brief({ r, open }: Props) {
-  return (
-    <>
-      <section className="briefText" tabIndex={0} aria-label="Report contents">
-        <h3>Summary</h3>
-        <p>{summary(r)}</p>
-        {r.outcomes.length > 0 && (
-          <>
-            <h3>Shipped to {r.branch}</h3>
-            <ul>
-              {r.outcomes.map((g) => (
-                <li key={g.ids.join()}>
-                  <strong>{g.title}</strong>{" "}
-                  {g.parts.map((part) => (
-                    <span key={part.ids.join()}>
-                      {part.ids.map((id) => (
-                        <button
-                          key={id}
-                          className="inlineRef"
-                          onClick={() =>
-                            open(
-                              id.startsWith("p")
-                                ? { kind: "pr", id }
-                                : {
-                                    kind: "sources",
-                                    title: part.title,
-                                    ids: [id],
-                                  },
-                            )
-                          }
-                        >
-                          {refLabel(id)}
-                        </button>
-                      ))}
-                      {part.detail ||
-                        (g.parts.length > 1 ? part.title : "")}{" "}
-                    </span>
-                  ))}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {r.openIds.length > 0 && (
-          <>
-            <h3>Still open</h3>
-            <ul>
-              {r.prs
-                .filter((p) => r.openIds.includes(p.id))
-                .map((p) => (
-                  <li key={p.id}>
-                    <button
-                      className="inlineRef"
-                      onClick={() => open({ kind: "pr", id: p.id })}
-                    >
-                      #{p.number}
-                    </button>
-                    {p.title} · {p.state}
-                  </li>
-                ))}
-            </ul>
-          </>
-        )}
-        {r.events.some((e) =>
-          ["branch", "prCommit", "review"].includes(e.kind),
-        ) && (
-          <>
-            <h3>Commits and reviews</h3>
-            <ul>
-              {r.events
-                .filter((e) =>
-                  ["branch", "prCommit", "review"].includes(e.kind),
-                )
-                .map((e, i) => (
-                  <li key={i}>
-                    {labels[e.kind]} · <Link href={e.url}>{e.title}</Link> ·{" "}
-                    {e.author}
-                  </li>
-                ))}
-            </ul>
-          </>
-        )}
-      </section>
-      <button className="briefNote" onClick={() => open({ kind: "imports" })}>
-        Based on {r.stats.imported} imported records · {r.stats.merged} merged
-        PRs · {r.stats.direct} direct commits
-      </button>
-      <div className="dialogFoot">
-        <button className="outlineBtn" onClick={() => open()}>
-          Close Report
-        </button>
-        <button className="action" onClick={() => open({ kind: "share" })}>
-          <Share2 />
-          Share Report
-        </button>
-      </div>
-    </>
-  );
-}
 function Share({ r, tell }: Props) {
   const [md, set] = useState("");
   const url = "/api/export?" + params(r);
   useEffect(() => {
     const controller = new AbortController();
     set("");
+    if (r.needsBrief) return;
     fetch(url, { headers: identityHeaders(), signal: controller.signal })
       .then((res) => (res.ok ? res.text() : Promise.reject()))
       .then((text) => {
-        if (!controller.signal.aborted) set(text);
+        if (!controller.signal.aborted) set(exportText(r, text));
       })
       .catch(() => {
         if (!controller.signal.aborted) tell("Could not export the report.");
       });
     return () => controller.abort();
-  }, [url]);
+  }, [url, r.needsBrief]);
   return (
     <>
       <div className="buttons">
@@ -315,7 +219,7 @@ function Share({ r, tell }: Props) {
           }}
         >
           <Copy />
-          Copy report
+          {r.needsBrief ? "Preparing report…" : "Copy report"}
         </Button>
         <a
           className="outlineBtn"
@@ -325,7 +229,11 @@ function Share({ r, tell }: Props) {
               : undefined
           }
           aria-disabled={!md}
-          download={r.repo.split("/")[1] + "-" + r.period + ".md"}
+          download={
+            [r.repo.split("/")[1], r.contributor, r.period]
+              .filter(Boolean)
+              .join("-") + ".md"
+          }
         >
           <Download size={16} />
           Download .md
@@ -376,6 +284,16 @@ export function Panel(props: Props) {
         ? view.title
         : titles[view.kind];
   const p = view.kind === "pr" ? pull(view.id) : null;
+  const selectedEvents =
+    view.kind === "events"
+      ? (view.bin === undefined ? r.events : eventsInBin(r, view.bin)).filter(
+          (e) =>
+            (!view.eventKind || e.kind === view.eventKind) &&
+            (!view.pullId ||
+              (e.id === view.pullId &&
+                ["prCommit", "review"].includes(e.kind))),
+        )
+      : [];
   const t =
     view.kind === "task" ? r.issues.find((i) => i.number === view.n) : null;
   const m =
@@ -406,7 +324,11 @@ export function Panel(props: Props) {
           ) : (
             <>
               {r.repo} · {r.span}
-              {r.scope === "mine" ? " · @" + r.viewer : ""}
+              {r.contributor
+                ? " · @" + r.contributor
+                : r.scope === "mine"
+                  ? " · @" + r.viewer
+                  : ""}
             </>
           )}
         </DialogDescription>
@@ -419,7 +341,15 @@ export function Panel(props: Props) {
             />
           )}
           {view.kind === "connected" && <Connected {...props} />}
-          {view.kind === "brief" && <Brief {...props} />}
+          {view.kind === "brief" && (
+            <ReportPage
+              r={r}
+              open={open}
+              rate={props.rate}
+              full
+              close={() => open()}
+            />
+          )}
           {view.kind === "repos" && <Repositories {...props} />}
           {view.kind === "share" && <Share {...props} />}
           {view.kind === "sources" &&
@@ -473,9 +403,10 @@ export function Panel(props: Props) {
           )}
           {view.kind === "events" && (
             <>
+              {view.pullId && pull(view.pullId) && sources([view.pullId])}
               {view.name === "Open PRs"
                 ? sources(r.openIds)
-                : r.events.map((e, i) => (
+                : selectedEvents.map((e, i) => (
                     <div className="stackRow" key={i}>
                       <small>
                         {labels[e.kind]} · {clock(e.at, r.zone)} · {e.author}
@@ -483,9 +414,8 @@ export function Panel(props: Props) {
                       <Link href={e.url}>{e.title}</Link>
                     </div>
                   ))}
-              {!(view.name === "Open PRs" ? r.openIds : r.events).length && (
-                <p>No records in this period.</p>
-              )}
+              {!(view.name === "Open PRs" ? r.openIds : selectedEvents)
+                .length && <p>No records in this period.</p>}
             </>
           )}
           {p && (
@@ -717,6 +647,7 @@ export function Panel(props: Props) {
               {r.receipts.map((x, i) => (
                 <div className="receipt" key={i}>
                   <strong>
+                    {x.purpose && x.purpose + " · "}
                     {x.mode} · {x.receipt?.model}
                   </strong>
                   <p>
@@ -738,15 +669,22 @@ export function Panel(props: Props) {
                 GitHub login {r.viewer || "(not signed in)"} for PR authorship,
                 direct commits, PR commits and reviews. Reviews and
                 contributions to other people's PRs do not count as your merges.
-                Scope filters public activity. It does not grant manager
-                permissions.
+                Use Contributor to search GitHub handles in the imported
+                snapshot. Selecting one filters public activity and keeps your
+                signed-in account and permissions unchanged.
               </p>
               <h4>How counts work</h4>
               <p>
                 Changes count default-branch merges and direct commits once
                 each. Open PRs include drafts at the period cutoff. Merge time
-                runs from opening a PR to merging it. Other events include PR
-                openings, reviews and commits on open branches.
+                runs from opening a PR to merging it. Events include PR
+                openings, merges, closures, reviews and commits. Commits on PRs
+                remain visible after merge and count once per SHA. Peak marks
+                the earliest busiest hour or day. Focus is the busiest six-hour
+                block in {r.zone}, starting at midnight. Contributors count
+                linked GitHub handles. Work distribution counts each grouped
+                mainline outcome and each other active PR once. Reviews alone
+                appear in the activity log.
               </p>
               <h4>Check the plan</h4>
               <p>

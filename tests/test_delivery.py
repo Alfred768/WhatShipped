@@ -7,7 +7,7 @@ from copy import deepcopy
 import pytest
 from fastapi.testclient import TestClient
 
-from whatshipped import collector, delivery, reports, server, store
+from whatshipped import collector, contributions, delivery, reports, server, store
 from whatshipped.auth import Account
 from whatshipped.repository import identify, repo_name
 
@@ -244,6 +244,10 @@ def test_review_persists_and_recomputes_both_views(client, source):
     merged = client.get("/api/report?period=daily-2026-12-11").json()
     assert set(merged["outcomes"][0]["ids"]) == {"p2", "p4"}
     assert "2 merged PRs" in client.get("/api/export").text
+    bob = client.get("/api/report?scope=contributor&contributor=bob").json()
+    assert bob["milestones"][0]["merged"] == ["p4"]
+    assert bob["outcomes"][0]["ids"] == ["p4"]
+    assert bob["outcomes"][0]["milestone"] == "GH-1"
     assert vote(merged["version"], "reject").status_code == 200
     replay = reports.project(delivery.sync(db, model=Model()))
     assert replay["stats"] == orig["stats"]
@@ -404,6 +408,8 @@ def test_participation_does_not_transfer_ownership(source):
     assert mine["teamChanges"] == 3 and mine["stats"]["changes"] == 2
     assert mine["stats"]["reviews"] == 1
     assert [e["kind"] for e in mine["events"]].count("prCommit") == 1
+    assert mine["stats"]["prCommits"] == 1
+    assert "1 commit and 1 review" in mine["activitySummary"]
     assert all("p4" not in g["ids"] for g in mine["groups"])
     assert "Added a regression test" in reports.markdown(mine)
     thu = reports.project(snapshot, "daily-2026-12-10", "mine")
@@ -529,3 +535,587 @@ def test_repo_with_no_plan_keeps_optional_local_goals_unlinked(source):
     assert len(report["milestones"]) == 1
     assert not report["milestones"][0]["merged"]
     assert all(not g["milestone"] for g in report["outcomes"])
+
+
+def test_contributor_report_uses_only_selected_evidence_and_caches(client, monkeypatch):
+    class ScopedModel(Model):
+        def infer(self, db, prompt, source, validate):
+            assert [x["title"] for x in source["changes"]] == ["Change 4"]
+            result = super().infer(db, prompt, source, validate)
+            result["summary"] = "One scoped update."
+            return result
+
+    model = ScopedModel()
+    monkeypatch.setattr(server, "DeepSeek", lambda: model)
+    team = client.get("/api/report").json()
+    assert [(m["login"], m["changes"]) for m in team["contributors"]] == [
+        ("alice", 2),
+        ("bob", 1),
+    ]
+    args = dict(
+        scope="contributor",
+        contributor="bob",
+        period=team["period"],
+        version=team["version"],
+    )
+    row = client.get("/api/report", params=args).json()
+    assert row["viewer"] == "alice" and row["contributor"] == "bob"
+    assert row["stats"]["changes"] == 1 and row["teamChanges"] == 3
+    assert row["stats"]["open"] == row["stats"]["reviews"] == 0
+    assert row["issues"] == [] and row["milestones"][0]["merged"] == []
+    assert row["planIds"] == ["p4"] and row["openIds"] == []
+    assert sum(d["merged"] for d in row["series"]) == 1
+    assert {e["author"] for e in row["events"]} == {"bob"}
+    assert row["needsBrief"] and not row["summary"] and not row["receipts"]
+    assert row["groups"][0]["raw"] and row["groups"][0]["ids"] == ["p4"]
+    assert "The team" not in client.get("/api/export", params=args).text
+    assert model.calls == 0
+    assert client.post("/api/report", params=args).status_code == 403
+    for _ in range(2):
+        report = client.post("/api/report", params=args, headers=HEADERS).json()
+        assert not report["needsBrief"] and report["summary"] == "One scoped update."
+        assert report["receipts"][0]["scope"] == "contributor"
+        assert report["outcomes"][0]["ids"] == ["p4"]
+    md = client.get("/api/export", params=args).text
+    assert "@bob" in md and "One scoped update." in md
+    assert "Change 2" not in md and "alice" not in md and "/pull/4" in md
+    assert model.calls == 1 and client.get("/api/report").json() == team
+    mine = client.get("/api/report?scope=mine").json()
+    assert mine["viewer"] == "alice" and mine["stats"]["changes"] == 2
+    assert mine["contributors"] == row["contributors"]
+    assert client.get(
+        "/api/report", params={**args, "period": "daily-2026-12-11"}
+    ).json()["needsBrief"]
+    quiet = client.get(
+        "/api/report", params={**args, "period": "daily-2026-12-12"}
+    ).json()
+    assert quiet["contributor"] == "bob" and quiet["stats"]["changes"] == 0
+    assert not quiet["needsBrief"] and not quiet["groups"]
+    assert all(not x["changes"] for x in quiet["contributors"])
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "scope=mine&contributor=bob",
+        "scope=all&contributor=bob",
+        "scope=contributor",
+        "scope=contributor&contributor=nobody",
+        "scope=contributor&contributor=%5Bunlinked%5D",
+    ],
+)
+def test_contributor_filter_rejects_mixed_or_unknown_scopes(client, query):
+    for endpoint in ("report", "export"):
+        assert client.get("/api/" + endpoint + "?" + query).status_code == 422
+
+
+class CommitModel(Model):
+    def __init__(self):
+        self.inputs = []
+        self.latest = {"mode": "generated", "receipt": {"model": "mock", "status": 200}}
+
+    def infer(self, db, prompt, source, validate):
+        self.calls += 1
+        self.inputs.append(source)
+        assert "changes" not in source and "milestones" not in source
+        return validate(
+            dict(
+                groups=[
+                    dict(
+                        ids=([999] if self.invalid else group["ids"]),
+                        detail=f"Worked on {group['subjects'][0]}.",
+                    )
+                    for group in source["groups"]
+                ]
+            )
+        )
+
+
+def test_review_only_member_and_commit_author_cannot_inherit_delivery(source):
+    fake, db = source
+    pages = fake.pages
+
+    def participants(route, **kw):
+        if route == "/pulls/4/reviews":
+            return [{**pages(route, **kw)[0], "user": {"login": "casey"}}]
+        if route == "/pulls/4/commits":
+            return [
+                dict(
+                    sha="other",
+                    author={"login": "helper[bot]"},
+                    parents=[],
+                    html_url="https://example.com/other",
+                    commit={
+                        "message": "Update dependencies",
+                        "committer": {"date": END},
+                    },
+                )
+            ]
+        return pages(route, **kw)
+
+    fake.pages = participants
+    snapshot = delivery.sync(db, model=Model())
+    model = CommitModel()
+    for login, kind in [("casey", "review"), ("helper[bot]", "prCommit")]:
+        row = reports.project(
+            snapshot, scope="contributor", contributor=login, db=db, model=model
+        )
+        assert [e["kind"] for e in row["events"]] == [kind]
+        assert row["stats"]["participatingPrs"] == 1
+        assert ("1 review" if kind == "review" else "1 commit") in row[
+            "activitySummary"
+        ]
+        assert row["prs"][0]["number"] == 4 and row["planIds"] == []
+        assert not row["stats"]["changes"] and not row["needsBrief"]
+        assert not row["outcomes"] and not row["groups"]
+        if kind == "review":
+            assert model.calls == 0 and not row["summary"] and not row["receipts"]
+        else:
+            assert "Update dependencies" in row["summary"] and row["receipts"]
+            assert row["technicalContributions"][0]["shas"] == ["other"]
+    assert model.calls == 1
+
+
+def test_contributor_commits_match_daily_weekly_picker_chart_and_export(
+    source, monkeypatch
+):
+    fake, db = source
+    pages = fake.pages
+
+    def commit(n):
+        return dict(
+            sha=f"feature{n}",
+            author={"login": "helper" if n < 9 else "someone-else"},
+            html_url=f"https://example.com/commit/feature{n}",
+            commit={
+                "message": f"Improvement {n}",
+                # First two commits are on Friday in New York.
+                "committer": {"date": END if n < 3 else NOW},
+            },
+        )
+
+    def shared_work(route, **kw):
+        if route == "/pulls/4/commits":
+            return [commit(n) for n in range(1, 6)]
+        if route == "/pulls/6/commits":
+            return [commit(n) for n in (6, 7, 8, 9)]
+        if route == "/pulls":
+            rows = pages(route, **kw)
+            for row in rows:
+                if row["number"] == 4:
+                    row["merged_at"] = row["closed_at"] = NOW
+            return rows
+        return pages(route, **kw)
+
+    fake.pages = shared_work
+    snapshot = delivery.sync(db, model=Model())
+    model = CommitModel()
+    monkeypatch.setattr(server, "DeepSeek", lambda: model)
+    app = server.create(False)
+    app.state.auth.sessions["alice-test"] = Account(
+        1, "alice", "test-token", time.monotonic() + 60
+    )
+    with TestClient(app, base_url=URL) as client:
+        client.cookies.set(app.state.auth.cookie, "alice-test")
+        for period, expected in [
+            ("daily-2026-12-11", 2),
+            ("daily-2026-12-12", 6),
+            ("weekly-2026-12-07", 8),
+        ]:
+            args = dict(
+                scope="contributor",
+                contributor="helper",
+                period=period,
+                version=snapshot["version"],
+            )
+            row = client.get("/api/report", params=args).json()
+            author = next(c for c in row["contributors"] if c["login"] == "helper")
+            assert author["commits"] == row["stats"]["prCommits"] == expected
+            assert [d["prCommits"] for d in row["series"]][4:6] == [2, 6]
+            assert not row["stats"]["changes"] and not row["outcomes"]
+            assert not row["openIds"] and not row["planIds"]
+            assert (
+                row["needsBrief"] is True and not row["receipts"] and not row["summary"]
+            )
+            assert row["viewer"] == "alice"
+            assert len(row["events"]) == expected
+            assert {e["author"] for e in row["events"]} == {"helper"}
+            assert row["stats"]["participatingPrs"] == (1 if expected == 2 else 2)
+            assert f"@helper contributed {expected} commits" in row["activitySummary"]
+            md = client.get("/api/export", params=args).text
+            assert row["activitySummary"] in md and "## Contributions by PR" in md
+            assert md.count("https://example.com/commit/feature") == expected
+            assert "Improvement 9" not in md and "0 imported" not in md
+            before = model.calls
+            assert client.post("/api/report", params=args).status_code == 403
+            result = client.post("/api/report", params=args, headers=HEADERS).json()
+            assert model.calls == before + 1 and not result["needsBrief"]
+            assert result["summary"].startswith("Worked on Improvement")
+            assert not result["outcomes"] and not result["stats"]["changes"]
+            assert result["receipts"][0]["purpose"] == "PR commits"
+            assert "Improvement 9" not in str(model.inputs)
+            refs = {s for g in result["technicalContributions"] for s in g["shas"]}
+            assert refs == {e["sha"] for e in row["events"]}
+            cached = client.get("/api/report", params=args).json()
+            assert cached["receipts"][0]["mode"] == "cached"
+            assert cached["summary"] == result["summary"] and not cached["needsBrief"]
+            md = client.get("/api/export", params=args).text
+            assert (
+                result["summary"] in md
+                and md.count("https://example.com/commit/feature") == expected
+            )
+            assert model.calls == before + 1
+            if expected == 8:
+                assert "merged · opened by @bob · 5 commits" in md
+                assert "draft · opened by @alice · 3 commits" in md
+                assert "No mainline changes" not in md
+    assert model.calls == 3
+    mine = reports.project(dict(snapshot, viewer="helper"), scope="mine", db=db)
+    assert mine["technicalContributions"] == result["technicalContributions"]
+    assert mine["stats"] == row["stats"] and mine["events"] == row["events"]
+
+
+def test_contributor_ai_failure_keeps_sources_and_can_retry(source):
+    _, db = source
+    snapshot = delivery.sync(db, model=Model())
+    model = Model()
+    model.invalid = True
+
+    def load():
+        return reports.project(
+            snapshot, scope="contributor", contributor="bob", db=db, model=model
+        )
+
+    row = load()
+    assert not row["summary"] and row["alerts"] and row["groups"][0]["raw"]
+    model.invalid = False
+    assert load()["summary"] and model.calls == 2
+
+
+def test_my_work_summarizes_own_commits_and_recovers_from_invalid_citations(
+    source, monkeypatch
+):
+    fake, db = source
+    pages = fake.pages
+
+    def shared_work(route, **kw):
+        if route in ("/pulls/4/commits", "/pulls/6/commits"):
+            return [
+                dict(
+                    sha="unique-sha",
+                    author={"login": "alice"},
+                    html_url="https://example.com/unique",
+                    commit={
+                        "message": "Add a search filter",
+                        "committer": {"date": END},
+                    },
+                )
+            ]
+        return pages(route, **kw)
+
+    fake.pages = shared_work
+    r = delivery.sync(db, model=Model())
+    model = CommitModel()
+    model.invalid = True
+    monkeypatch.setattr(server, "DeepSeek", lambda: model)
+    app = server.create(False)
+    app.state.auth.sessions["alice-test"] = Account(
+        1, "alice", "test-token", time.monotonic() + 60
+    )
+    with TestClient(app, base_url=URL) as c:
+        c.cookies.set(app.state.auth.cookie, "alice-test")
+        args = dict(scope="mine", period="weekly-2026-12-07", version=r["version"])
+        base = c.get("/api/report", params=args).json()
+        assert base["needsBrief"] is True and base["stats"]["prCommits"] == 1
+        assert model.calls == 0
+        for invalid in [
+            dict(args, scope="all"),
+            dict(args, contributor="bob"),
+            dict(scope="mine"),
+        ]:
+            assert (
+                c.post("/api/report", params=invalid, headers=HEADERS).status_code
+                == 422
+            )
+        failed = c.post("/api/report", params=args, headers=HEADERS).json()
+        assert failed["alerts"] and not failed["technicalContributions"]
+        assert (
+            failed["events"] == base["events"] and failed["summary"] == base["summary"]
+        )
+        assert c.get("/api/report", params=args).json()["needsBrief"] is True
+        model.invalid = False
+        result = c.post("/api/report", params=args, headers=HEADERS).json()
+        assert result["technicalContributions"][0]["shas"] == ["unique-sha"]
+        assert (
+            result["stats"] == base["stats"] and result["outcomes"] == base["outcomes"]
+        )
+        assert result["milestones"] == base["milestones"]
+        assert model.calls == 2 and not result["alerts"]
+        assert c.get("/api/report").json()["technicalContributions"] == []
+        assert "Add a search filter" in c.get("/api/export", params=args).text
+        assert model.calls == 2
+
+
+@pytest.mark.parametrize(
+    "ids",
+    [
+        [[1, 3], [2]],
+        [[1, 1], [3]],
+        [[1], [3]],
+        [[True, 2], [3]],
+        [[1, 2], [4]],
+        [[1, 2, 3]],
+    ],
+)
+def test_technical_groups_reject_cross_pr_duplicate_missing_or_invented_ids(ids):
+    batch = [dict(id="p1", sha="a"), dict(id="p1", sha="b"), dict(id="p2", sha="c")]
+    with pytest.raises(ValueError):
+        contributions.validate_groups(
+            batch,
+            {"groups": [dict(ids=refs, detail="Changed filtering.") for refs in ids]},
+        )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Merged the entire PR.",
+        "Deployed changes.",
+        "Tests passed.",
+        "See https://example.org",
+    ],
+)
+def test_technical_groups_reject_unsupported_claims(text):
+    with pytest.raises(ValueError):
+        contributions.validate_groups(
+            [dict(id="p1", sha="only")], {"groups": [dict(ids=[1], detail=text)]}
+        )
+
+
+def test_personal_cache_tracks_commit_evidence_across_syncs(source):
+    _, db = source
+    model = CommitModel()
+    report = dict(repo="sample/app", model="mock", version=1)
+    entries = [
+        dict(
+            id="p1",
+            sha=f"s{i}",
+            title=f"Feature {i}",
+            author="alice",
+            kind="prCommit",
+            at=NOW,
+        )
+        for i in range(15)
+    ]
+    entries.append(dict(entries[0], author="bob", title="Excluded"))
+
+    def load():
+        return contributions.technical_brief(
+            db, model, report, "weekly-2026-12-07", "alice", entries
+        )
+
+    groups, receipts, errors, needs = load()
+    assert sum(len(g["shas"]) for g in groups) == 15
+    assert len(receipts) == 2 and not errors and not needs
+    assert "Excluded" not in str(model.inputs)
+    report["version"] = 2
+    assert load()[1][0]["mode"] == "cached" and model.calls == 2
+    entries[0]["sha"] = "newsha"
+    assert "newsha" in {sha for g in load()[0] for sha in g["shas"]}
+    assert model.calls == 4
+
+
+def test_report_activity_timeline_is_local_and_counts_commits_once(source):
+    _, db = source
+    data = delivery.sync(db, model=Model())
+    commit = dict(
+        sha="unique",
+        author="helper",
+        at=START,
+        title="Add charts",
+        url="https://example.com/commit/unique",
+    )
+    for p in data["prs"]:
+        p["commits"] = [commit]
+    data["events"] = delivery.timeline(data)
+    daily = reports.project(data, "daily-2026-12-11")
+    day = daily["edition"]
+    assert len(day["bins"]) == 24
+    assert day["peak"] == 20 and day["focus"] == "Evening"
+    assert day["commits"] == 2
+    assert day["people"] == ["alice", "bob", "helper"]
+    assert day["bins"][20] == len(daily["events"]) == day["events"] == 8
+    assert day["prs"] == 3
+    assert sum(item["percent"] for item in day["distribution"]) == 100
+    assert len(day["items"]) == 4
+    assert any(
+        ref["elapsed"] == "9s" for item in day["items"] for ref in item["sources"]
+    )
+    week = reports.project(data)["edition"]
+    assert week["bins"] == [0, 0, 0, 0, 8, 0, 0]
+    assert week["peak"] == 4
+    personal = reports.project(data, scope="contributor", contributor="helper")
+    assert personal["edition"]["commits"] == 1
+    assert personal["edition"]["people"] == ["helper"]
+    assert personal["stats"]["merged"] == 0
+    assert personal["edition"]["items"][0]["stage"] != "landed"
+    quiet = reports.project(data, "daily-2026-12-12")["edition"]
+    assert quiet["peak"] is None and quiet["focus"] is None
+    assert not quiet["pending"] and not quiet["items"] and not quiet["distribution"]
+
+
+def test_deepseek_edition_is_cached_and_shared_with_export(client, monkeypatch):
+    class Editor(Model):
+        def infer(self, db, prompt, source, validate):
+            self.calls += 1
+            assert len(source["items"]) == 4
+            return validate(
+                dict(
+                    overview="Adds a report and a fix.",
+                    closing="One draft remains open.",
+                    items=[
+                        dict(
+                            id=e["id"],
+                            category="Fix" if e["title"] == "Change 2" else "Feature",
+                            detail="Scopes data to each verified account.",
+                        )
+                        for e in source["items"]
+                    ],
+                )
+            )
+
+    model = Editor()
+    monkeypatch.setattr(server, "DeepSeek", lambda: model)
+    before = client.get("/api/report").json()
+    assert before["edition"]["pending"] and not before["edition"]["ai"]
+    args = dict(
+        repo=NAME, period=before["period"], scope="all", version=before["version"]
+    )
+    endpoint = "/api/report?editorial=true"
+    assert client.post(endpoint, headers=HEADERS).status_code == 422
+    for _ in range(2):
+        resp = client.post(
+            "/api/report", params={**args, "editorial": True}, headers=HEADERS
+        )
+        assert resp.status_code == 200
+        doc = resp.json()["edition"]
+        assert doc["ai"] and not doc["pending"]
+        assert {i["section"] for i in doc["items"]} == {"fixed", "built", "progress"}
+        assert all(i["detail"] == "Scopes data to each account." for i in doc["items"])
+    assert client.get("/api/report", params=args).json()["edition"] == doc
+    assert not client.get("/api/report?period=daily-2026-12-11").json()["edition"]["ai"]
+    md = client.get("/api/export", params=args).text
+    for token in [
+        doc["overview"],
+        doc["closing"],
+        "Peak day",
+        "7 days",
+        "Work distribution",
+        "New things we built",
+        "Problems we solved",
+        "In progress",
+        "open to merge 9s",
+        "Contributors",
+        "75%",
+        "25%",
+    ]:
+        assert token in md
+    assert model.calls == 1
+
+
+def test_report_rating_is_private_scoped_reversible_and_pinned(client):
+    report = client.get("/api/report").json()
+    args = dict(
+        repo=NAME, scope="all", period=report["period"], version=report["version"]
+    )
+    path = "/api/report/feedback"
+    assert client.post(path, params=args, json={"useful": True}).status_code == 403
+    assert (
+        client.post(
+            path,
+            params={**args, "period": "invalid"},
+            headers=HEADERS,
+            json={"useful": True},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            path,
+            params={**args, "version": 9999},
+            headers=HEADERS,
+            json={"useful": True},
+        ).status_code
+        == 404
+    )
+    exported = client.get("/api/export", params=args).text
+    for useful in (True, False, None):
+        response = client.post(
+            path, params=args, headers=HEADERS, json=dict(useful=useful)
+        )
+        assert response.status_code == 200
+        assert (
+            client.get("/api/report", params=args).json()["edition"]["feedback"]
+            is useful
+        )
+        for other in [
+            dict(scope="contributor", contributor="bob"),
+            dict(scope="mine"),
+            dict(period="daily-2026-12-11"),
+        ]:
+            assert (
+                client.get("/api/report", params={**args, **other}).json()["edition"][
+                    "feedback"
+                ]
+                is None
+            )
+        assert client.get("/api/export", params=args).text == exported
+
+
+def test_report_rejects_unknown_or_missing_items_and_unsupported_claims():
+    source = [dict(id=1, stage="progress")]
+    valid = dict(id=1, category="Fix", detail="Adjusts the activity count.")
+    for items in (
+        [],
+        [valid, valid],
+        [dict(valid, id=2)],
+        [dict(valid, category="Made up")],
+        [dict(valid, detail="Merged the draft.")],
+        [dict(valid, detail="Verified release.")],
+        [dict(valid, detail="Saved 90% of costs.")],
+    ):
+        with pytest.raises(ValueError):
+            reports.edition.validate(
+                source, dict(items=items, overview="Open task.", closing="Draft only.")
+            )
+
+
+def test_invalid_editor_keeps_github_evidence_and_never_labels_fallback_ai(
+    client, monkeypatch
+):
+    class BrokenEditor(Model):
+        def infer(self, db, prompt, source, validate):
+            self.calls += 1
+            return validate(
+                {"overview": "Deployed!", "closing": "All set.", "items": []}
+            )
+
+    editor = BrokenEditor()
+    monkeypatch.setattr(server, "DeepSeek", lambda: editor)
+    before = client.get("/api/report").json()
+    row = client.post(
+        "/api/report",
+        params=dict(version=before["version"], period=before["period"], editorial=True),
+        headers=HEADERS,
+    ).json()
+    assert editor.calls == 2
+    assert row["alerts"] and not row["edition"]["ai"]
+    assert row["edition"]["items"] == before["edition"]["items"]
+    assert row["edition"]["overview"] == before["edition"]["overview"]
+    assert client.get("/api/report").json() == before
+
+
+def test_equal_shares_have_the_same_precision():
+    items = [{"category": name} for name in ["Docs", "Tests", "Fix"] + ["Feature"] * 5]
+    rows = reports.edition.distribution(items)
+    assert [row["percent"] for row in rows] == [62.5, 12.5, 12.5, 12.5]

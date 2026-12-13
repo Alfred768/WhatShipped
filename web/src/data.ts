@@ -52,6 +52,7 @@ export type Goal = {
 export type Event = {
   day: string;
   id: string;
+  sha?: string;
   title: string;
   at: string;
   url: string;
@@ -79,9 +80,59 @@ export type Integration = {
   prs: number;
   commits: number;
 };
+export type Contributor = {
+  login: string;
+  changes: number;
+  reviews: number;
+  commits: number;
+  opened: number;
+};
+export type Story = {
+  number: number;
+  ids: string[];
+  sources: {
+    id: string;
+    label: string;
+    url: string;
+    state: string;
+    elapsed: string | null;
+    openedBy?: string | null;
+  }[];
+  title: string;
+  detail: string;
+  category: string;
+  stage: string;
+  section: string;
+  commits: number;
+  people: string[];
+  commitAuthors?: string[];
+  milestones: string[];
+};
+export type Edition = {
+  bins: number[];
+  labels: string[];
+  peak: number | null;
+  focus: string | null;
+  people: string[];
+  events: number;
+  commits: number;
+  prs: number;
+  items: Story[];
+  distribution: { name: string; count: number; percent: number }[];
+  overview: string;
+  closing: string;
+  headings: Record<string, string>;
+  ai: boolean;
+  pending: boolean;
+  feedback: boolean | null;
+};
 export type Report = {
+  edition?: Edition;
   repo: string;
   viewer: string;
+  contributor: string | null;
+  contributors: Contributor[];
+  needsBrief: boolean;
   branch: string;
   scope: string;
   version: number;
@@ -99,6 +150,8 @@ export type Report = {
   issues: Task[];
   groups: Group[];
   summary: string;
+  technicalContributions?: { id: string; detail: string; shas: string[] }[];
+  activitySummary?: string;
   alerts: string[];
   distribution: Record<string, number>;
   openIds: string[];
@@ -124,6 +177,8 @@ export type Report = {
     open: number;
     seconds: number | null;
     reviews: number;
+    prCommits?: number;
+    participatingPrs?: number;
   };
   series: {
     day: string;
@@ -131,6 +186,8 @@ export type Report = {
     merged: number;
     direct: number;
     other: number;
+    prCommits?: number;
+    reviews?: number;
   }[];
   sync: {
     finished: string;
@@ -145,6 +202,7 @@ export type Report = {
   };
   receipts: {
     mode: string;
+    purpose?: string;
     receipt?: { id: string; model: string; tokens: number; status: number };
   }[];
 };
@@ -161,7 +219,13 @@ export type Status = {
 export type View =
   | { kind: "sources"; ids: string[]; title: string }
   | { kind: "pr"; id: string }
-  | { kind: "events"; name: string }
+  | {
+      kind: "events";
+      name: string;
+      eventKind?: string;
+      pullId?: string;
+      bin?: number;
+    }
   | { kind: "goal"; id: string }
   | { kind: "task"; n: number }
   | {
@@ -221,6 +285,7 @@ export const labels: Record<string, string> = {
   otherBase: "Other branch",
 };
 export const color: Record<string, string> = {
+  DevOps: "#8075a6",
   Mixed: "#7f8079",
   Feature: "#b77647",
   Fix: "#d88d73",
@@ -235,12 +300,193 @@ export const refLabel = (id: string) =>
   id.startsWith("p") ? "#" + id.slice(1) : id.slice(1, 8);
 export const changes = (r: Report) =>
   r.events.filter((e) => ["merged", "direct"].includes(e.kind));
+export const count = (n: number, unit: string) =>
+  n + " " + unit + (n === 1 ? "" : "s");
+
+// The PR detail includes everyone and its entire history. Only use the API's
+// scoped events for credit, dates and links, even for an already merged PR.
+export function contributions(r: Report) {
+  if (r.scope === "all") return;
+  const byPR = new Map<string, Event[]>();
+  let commitCount = 0;
+  for (const e of r.events) {
+    if (e.kind !== "prCommit" && e.kind !== "review") continue;
+    if (e.kind === "prCommit") commitCount++;
+    if (!byPR.has(e.id)) byPR.set(e.id, []);
+    byPR.get(e.id)!.push(e);
+  }
+  if (!byPR.size) return;
+  const pulls = new Map(r.prs.map((p) => [p.id, p]));
+  const evidence = new Map(
+    r.events
+      .filter((e) => e.kind === "prCommit" && e.sha)
+      .map((e) => [e.sha, e]),
+  );
+  const groups = Array.from(byPR, ([id, entries]) => {
+    const commits = entries.filter((e) => e.kind === "prCommit").length;
+    const reviews = entries.length - commits;
+    return {
+      id,
+      pull: pulls.get(id),
+      entries,
+      insights: (r.technicalContributions ?? [])
+        .filter(
+          (g) =>
+            g.id === id &&
+            g.shas.length > 0 &&
+            g.shas.every((sha) => evidence.get(sha)?.id === id),
+        )
+        .map((g) => ({
+          detail: g.detail,
+          citations: g.shas.map((sha) => ({
+            sha,
+            url: evidence.get(sha)!.url,
+          })),
+        })),
+      label: activityLabel(commits, reviews),
+    };
+  }).sort((a, b) => b.entries.length - a.entries.length);
+  // Existing local processes serve the same evidence without these counters.
+  const commits = r.stats.prCommits ?? commitCount;
+  const prs = r.stats.participatingPrs ?? groups.length;
+  const summary =
+    r.activitySummary ||
+    `@${r.contributor || r.viewer} contributed ${activityLabel(commits, r.stats.reviews)} across ${count(prs, "PR")}.`;
+  return { commits, prs, groups, summary };
+}
+function activityLabel(commits: number, reviews: number) {
+  return [
+    commits && count(commits, "commit"),
+    reviews && count(reviews, "review"),
+  ]
+    .filter(Boolean)
+    .join(" and ");
+}
+export type Contributions = NonNullable<ReturnType<typeof contributions>>;
+
+export function reportSummary(r: Report, activity = contributions(r)) {
+  if (r.needsBrief)
+    return "Summarizing @" + (r.contributor || r.viewer) + "’s changes…";
+  if (r.summary) return r.summary;
+  if (activity) {
+    const breakdown = activity.groups
+      .slice(0, 3)
+      .map(
+        ({ id, pull, label }) =>
+          `${label} on ${refLabel(id)}${pull ? " (" + pull.state + ")" : ""}`,
+      );
+    return activity.summary + " " + breakdown.join(" · ");
+  }
+  if (r.stats.changes)
+    return "The original GitHub entries for this period are listed below.";
+  if (!r.events.length) return "No activity recorded for this period.";
+  return labels[r.events[0].kind] + " · " + r.events[0].title;
+}
+
+// A running server may still round to whole percentages. Derive the same
+// precision for both the chart and its share preview during an upgrade.
+export function distributionRows(d: Edition) {
+  if (!d.items.length || d.items[0].commitAuthors) return d.distribution;
+  return d.distribution.map((row) => ({
+    ...row,
+    percent: Math.round((row.count * 1000) / d.items.length) / 10,
+  }));
+}
+
+// A server already running when the UI is updated may still send the old
+// empty-delivery introduction. Preserve its scoped Markdown evidence.
+export function exportText(r: Report, text: string) {
+  if (r.edition?.items.length && !r.edition.items[0].commitAuthors) {
+    const d = r.edition;
+    distributionRows(d).forEach(({ name, count, percent }, i) => {
+      const start = "| " + name + " | " + count + " | ";
+      text = text.replace(
+        start + d.distribution[i].percent + "% |",
+        start + percent + "% |",
+      );
+    });
+    return text;
+  }
+  if (r.activitySummary !== undefined || r.stats.changes) return text;
+  const activity = contributions(r);
+  if (!activity) return text;
+  return text.replace(
+    /\nNo mainline changes in this period\.\n\n0 imported records[^\n]*\n/,
+    () => "\n" + reportSummary(r, activity) + "\n",
+  );
+}
+
+export function activityColumns(r: Report) {
+  const cols = [
+    {
+      name: "Merged PRs",
+      color: "#b77647",
+      values: r.series.map((d) => d.merged),
+    },
+    {
+      name: "Direct commits",
+      color: "#88a387",
+      values: r.series.map((d) => d.direct),
+    },
+  ];
+  const other = r.series.map((d) => d.other);
+  const personal = r.scope !== "all";
+  // With an older daily response only the selected day's events are known.
+  // Never infer what happened on the other six days from that subset.
+  const split =
+    personal &&
+    (r.period.startsWith("weekly-") ||
+      r.series.every(
+        (d) => d.prCommits !== undefined && d.reviews !== undefined,
+      ));
+  if (split) {
+    for (const [kind, name, color] of [
+      ["prCommit", "Commits on PRs", "#527eae"],
+      ["review", "Reviews", "#8774a7"],
+    ]) {
+      const values = r.series.map((d, i) => {
+        const n =
+          (kind === "prCommit" ? d.prCommits : d.reviews) ??
+          r.events.filter((e) => e.day === d.day && e.kind === kind).length;
+        other[i] -= n;
+        return n;
+      });
+      if (values.some(Boolean)) cols.push({ name, color, values });
+    }
+  }
+  if (!split || other.some(Boolean))
+    cols.push({
+      name: personal && !split ? "PR activity" : "Other events",
+      color: personal && !split ? "#527eae" : "#dfdcd7",
+      values: other,
+    });
+  return personal && cols.some((c) => c.values.some(Boolean))
+    ? cols.filter((c) => c.values.some(Boolean))
+    : cols;
+}
+export function eventsInBin(r: Report, bin: number) {
+  if (r.period.startsWith("weekly"))
+    return r.events.filter((e) => e.day === r.series[bin]?.day);
+  const hour = new Intl.DateTimeFormat("en-US", {
+    hour: "2-digit",
+    hourCycle: "h23",
+    timeZone: r.zone,
+  });
+  return r.events.filter((e) => Number(hour.format(new Date(e.at))) === bin);
+}
+
+export const selectedScope = (r: Report) =>
+  r.contributor ? "@" + r.contributor : r.scope;
+export const scopeParams = (choice: string): Record<string, string> =>
+  choice.startsWith("@")
+    ? { scope: "contributor", contributor: choice.slice(1) }
+    : { scope: choice };
 export const params = (r: Report) =>
   new URLSearchParams({
     repo: r.repo,
     version: String(r.version),
     period: r.period,
-    scope: r.scope,
+    ...scopeParams(selectedScope(r)),
   }).toString();
 let accountId: number | null = null;
 export function bindAccount(id: number | null) {

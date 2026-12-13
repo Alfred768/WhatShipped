@@ -19,11 +19,13 @@ import {
   Server,
   Zap,
 } from "lucide-react";
+import { ContributorFilter } from "./ContributorFilter";
 import { SignOut } from "./SignIn";
 import { Logo } from "./Logo";
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import {
   clock,
+  count,
   dailyPeriod,
   plus,
   type Report,
@@ -265,6 +267,8 @@ export function Controls({
     daily = r.period.startsWith("daily"),
     stamp = r.period.slice(r.period.indexOf("-") + 1);
   const step = daily ? 1 : 7;
+  const commitCount =
+    r.stats.prCommits ?? r.events.filter((e) => e.kind === "prCommit").length;
   const nav = (delta: number) =>
     setPeriod((daily ? "daily-" : "weekly-") + plus(stamp, step * delta));
   return (
@@ -336,6 +340,7 @@ export function Controls({
           >
             My work
           </button>
+          {r.contributors && <ContributorFilter r={r} select={setScope} />}
         </div>
         <div className="toggle">
           <button
@@ -352,27 +357,40 @@ export function Controls({
           </button>
         </div>
       </div>
+      {!r.contributors && (
+        <p className="scopeNote" role="status">
+          Restart the local WhatShipped server to enable the contributor filter.
+        </p>
+      )}
       {!r.viewer && (
         <p className="scopeNote">Sign in with GitHub to view your activity.</p>
       )}
       {r.scope === "all" && r.viewer && (
         <p className="scopeNote">
-          All contributors · Signed in as <strong>@{r.viewer}</strong>. Choose
-          My work to see your activity.
+          All contributors · Signed in as <strong>@{r.viewer}</strong>
+          {r.contributors && (
+            <>
+              {" "}
+              · {r.contributors.length} imported contributor
+              {r.contributors.length === 1 ? "" : "s"}
+            </>
+          )}
         </p>
       )}
-      {r.scope === "mine" && (
+      {r.scope !== "all" && (
         <p className="scopeNote" role="status">
-          <strong>@{r.viewer}</strong> · {r.stats.changes} of {r.teamChanges}{" "}
-          mainline changes ·{" "}
-          {r.events.filter((e) => e.kind === "prCommit").length} PR commits ·{" "}
-          {r.stats.reviews} reviews
+          <strong>@{r.contributor || r.viewer}</strong>
+          {commitCount > 0 && <> · {count(commitCount, "commit")} on PRs</>}
+          {r.stats.reviews > 0 && (
+            <> · {count(r.stats.reviews, "review")}</>
+          )} · {r.stats.changes} of {count(r.teamChanges, "mainline change")}
+          {r.contributor && <> · Signed in as @{r.viewer}</>}
           <span>
             {r.stats.changes > 0 && r.stats.changes === r.teamChanges
               ? "All mainline changes in this period are attributed to this account."
               : r.events.length === 0
                 ? "No matching activity in this period."
-                : "Reviews and PR commits are shown separately from deliveries."}
+                : "Merges count toward the PR author. Commits and reviews count toward their own authors."}
           </span>
         </p>
       )}

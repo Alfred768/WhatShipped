@@ -6,16 +6,24 @@ What changed this week, which project goals did it support, and what is still op
 
 ## Two workflows
 
-1. **Reports** — Pick a repository or use **Integration → Add Integration** to connect a public GitHub URL. Choose **All contributors** or **My work**. Weekly shows the whole date range. Daily opens its latest active day, or the last elapsed day of a quiet week. Click a chart date to select a specific day, including one with zero merges. Open **View Report** and click a PR number to inspect the GitHub sources. **Back** returns to the brief. **Share** copies or downloads the selected snapshot as Markdown.
+1. **Reports** — Pick a repository or use **Integration → Add Integration** to connect a public GitHub URL. Choose **All contributors**, **My work** or search for a GitHub login under **Contributor**. Weekly shows the whole date range. Daily opens its latest active day, or the last elapsed day of a quiet week. Click a chart date to select a specific day, including one with zero merges. Open **View Report** and click a PR number to inspect the GitHub sources. **Back** returns to the brief. **Share** copies or downloads the selected snapshot as Markdown.
 2. **Planned vs shipped** — Follow the project goal to a milestone, then to its merged and pending PRs. Check the issue status and follow the GitHub files or revision link. Confirm or reject a suggestion, unlink an incorrect reference, or link a PR manually. Undo and report history let you inspect earlier decisions. All edits stay local.
 
 A merge establishes that code reached the default branch. A release, a successful test run and a completed milestone each require additional evidence.
 
 ## Whose work is this?
 
-A repository URL selects a public data source. Sign in through GitHub in the browser. WhatShipped verifies the account with GitHub’s authenticated user endpoint and checks it again at sync time. Pasting a repository URL cannot change that identity. **My work** shows that login and the share of changes attributed to it during the selected period. The two views can match on a single-author project. They filter the same public repository and confer no team permissions. An account with no activity gets an empty personal report.
+A repository URL selects a public data source. Sign in through GitHub in the browser. WhatShipped verifies the account with GitHub’s authenticated user endpoint and checks it again at sync time. Pasting a repository URL cannot change that identity. **My work** shows that login and the share of changes attributed to it during the selected period. The views can match on a single-author project. They filter the same public repository and confer no team permissions. An account with no activity gets an empty personal report.
 
-A merge belongs to the PR author. Direct commits use the GitHub login, with unlinked Git display names excluded from personal totals. Reviews and commits to others’ PRs count as participation. A commit shared between PRs appears once in that activity. The personal AI brief covers mainline work. Participation is listed separately with links. A repository can contain work outside the imported window.
+A merge belongs to the PR author. Direct commits use the GitHub login, with unlinked Git display names excluded from personal totals. Reviews and commits to others’ PRs count as participation. A commit shared between PRs appears once in that activity. A personal AI brief can describe authored commits even when somebody else opened the PR. Reviews appear as activity with links. A repository can contain work outside the imported window.
+
+**Contributor** searches linked authors and reviewers from the current repository snapshot. Counts reflect the selected day or week. Pick a handle to filter changes, reviews, activity charts, milestone evidence and Markdown exports. The account menu continues to show the signed-in user. Switching repositories clears the selection.
+
+**Check a contributor report.** Pick someone who committed to a PR opened by another person. Switch from Daily to Weekly within the same snapshot. The weekly count of commits on PRs should equal the sum of the seven daily counts. A PR with contributions on two days counts once for the week. Expand the commit count under each item to inspect dated evidence and individual AI citations. The PR badge names its original author. In **GitHub records**, open the activity log to see reviews. Select **DeepSeek summary** to inspect the model receipts.
+
+The dashboard shows source records immediately. Selecting **Contributor** or **My work** can trigger a POST to generate missing AI summaries for the selected snapshot and period. GET and Markdown export read saved results. Mainline summaries are kept separate from technical contributions. The latter can be reused across syncs when the selected commit evidence, repository, author, period, model and prompt are unchanged. Each account has its own cache.
+
+**Example from this repository.** In the Dec 7–13, 2026 report, `@codex` contributed five commits to [#13](https://github.com/Alfred768/WhatShipped/pull/13/commits) and three to [#17](https://github.com/Alfred768/WhatShipped/pull/17/commits). Those PRs were opened by another account. The original report showed zero mainline changes and omitted the contributor’s technical work. The new summary describes these commits and keeps both merge and milestone credit with the original PR author.
 
 ## Where milestones come from
 
@@ -38,7 +46,7 @@ Put `DEEPSEEK_API_KEY` and optionally `MODEL_ID` in a local `.env` at the projec
 1. Open the address printed at startup. The default is [port 8787](http://127.0.0.1:8787/reports). If an earlier process already occupies it, the launcher tries [port 8788](http://127.0.0.1:8788/reports). Keep the terminal open. The first run installs dependencies and builds the UI.
 2. On a new installation, sign in to GitHub in the same browser first. Return to WhatShipped and choose **Set up GitHub sign-in**. If GitHub shows **Confirm access**, verify your account on GitHub. Review and create the private GitHub App. This one-time [manifest registration](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) requests no additional permissions or webhooks. The server keeps the client ID and secret in a local owner-only file under the ignored runtime directory.
 3. Choose **Sign in with GitHub** or continue directly from registration. Confirm the account on GitHub. The browser returns to the dashboard after authorization. Open **Integration → Add Integration** to select one of your 100 most recently pushed public repositories or enter another public URL.
-4. Switch between **All contributors** and **My work**. To switch accounts, use **Sign out** in the account menu and sign in again. Each account gets separate SQLite storage for connected repositories, report history, model cache and review decisions. A fresh account starts with the public WhatShipped example.
+4. Choose **All contributors**, **My work** or **Contributor** in the report filters. To switch accounts, use **Sign out** in the account menu and sign in again. Each account gets separate SQLite storage for connected repositories, report history, model cache and review decisions. A fresh account starts with the public WhatShipped example.
 
 Each setup or sign-in request lasts ten minutes. If GitHub shows an invalid manifest or a blank app form before creation, return to the local dashboard and start setup again. Reloading GitHub's registration URL loses the form data. If you already created the app, check its settings before creating another.
 
@@ -48,7 +56,7 @@ An existing GitHub app can supply `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` 
 
 Sync runs on sign-in, every 15 minutes while a session is active, and on **Sync GitHub**. A sync already in progress may finish after sign-out. The last published version stays visible during sync. Click the sync time to inspect branches, updated PRs, model requests, cache hits and receipts.
 
-The default repository is [Alfred768/WhatShipped](https://github.com/Alfred768/WhatShipped). The Integration page lists public projects with their import counts and sync status. Connecting one stores its name locally and enables periodic refresh. Selected public titles, PR descriptions, commit subjects, issue titles and project goals go to DeepSeek for the report. API usage can incur charges. The dashboard does not send source files. Its GitHub access is read-only.
+The default repository is [Alfred768/WhatShipped](https://github.com/Alfred768/WhatShipped). The Integration page lists public projects with their import counts and sync status. Connecting one stores its name locally and enables periodic refresh. Selected public titles, GitHub handles, PR descriptions, commit subjects, issue titles and project goals go to DeepSeek for the report. API usage can incur charges. The dashboard does not send source files. Its GitHub access is read-only.
 
 ## An example you can check
 
@@ -62,15 +70,28 @@ On Dec 12, 2026, WhatShipped reported on its own development. Before [PR #13](ht
 | Mainline changes | PRs merged into the default branch in the selection plus first-parent commits without a matching merged PR. GitHub commit associations help identify rebased changes. |
 | Median time to merge | Median elapsed time from PR creation to merge for the selected default-branch merges. Empty periods show a dash. |
 | Open PRs | Open work and drafts at the period cutoff, including carryover. Older state is reconstructed from the available creation and close dates. |
-| Other activity | PR openings, closes, other-base merges, submitted reviews and commits on currently open PRs. These timeline events have different units from import records. |
+| Other activity | Events include PR openings, merges, closures, reviews, direct commits and PR commits. Commit SHAs count once across branches and remain visible after merge. First-parent merge commits do not add another event. |
 | My work | PR authorship and commit authorship use the GitHub identity. My reviews are activity and do not give me ownership of another person's merge. |
-| Work distribution | One category per mainline change. Daily and personal charts use the matching team-week classification where available. |
+| Work distribution | One item per grouped mainline outcome plus each other PR with an opening, commit or other-base merge in the selection. Reviews and quiet carryover remain outside the denominator. Percentages use largest remainders at one decimal place. |
+
+## Reading a daily or weekly update
+
+The [Gitmore example](https://gitmore.io/example.html) informed the reading order. The dashboard, **View Report** and **Share** use the same [report data](whatshipped/edition.py).
+
+1. Read the opening summary and the counts for commits, active PRs and merges. Repository and contributor filters apply to the whole report.
+2. Compare peak activity, focus, event count and linked contributors. Focus is the busiest six-hour period starting at midnight, 06:00, noon or 18:00 in the project time zone. Ties use the earliest interval. A quiet day has no peak.
+3. Select a day in the weekly timeline to open that daily update. Pick an hour in the 24-hour timeline to see the exact events. The full-report dialog opens the event log for either interval.
+4. Select a category in the distribution chart to filter the items below it. **Clear filter** restores the complete list. Sharing always includes the whole selected report.
+5. Compare new capabilities and fixes with work still in progress. The PR clock measures elapsed time between opening and merging. A contribution on another author's PR stays separate from personal merge credit. The report makes no estimate of hours worked or business impact.
+6. Check the takeaway, project goal and contributor list. **Yes** or **No** records usefulness in the signed-in account's local database for this repository, snapshot, period and scope. Click again to undo. This rating is excluded from exports and model inputs. It does not train the model.
 
 ## How the brief is produced
 
 - [Collector](whatshipped/collector.py) reads paginated GitHub API results with the signed-in user's token, walks first parents and reuses unchanged merged-PR details. It fetches open work, the current week and four previous calendar weeks. The project time zone is America/New_York.
 - [Project context](whatshipped/repository.py) reads GitHub milestones and an optional `objectives.json` or `docs/GOALS.json` at the default branch SHA. Work IDs, issue references, GitHub assignments and explicit goal tags can supply links. Links show association, not proof of completion.
 - [Summarization](whatshipped/delivery.py) sends groups of up to 14 mainline changes to DeepSeek for concise English summaries and suggested matches. Each group must reference known inputs and each change must appear once. The server supplies URLs, counts and status. Invalid output falls back to original entries. A source reference identifies what the model used. Readers should check the linked diff before relying on a detailed claim.
+- [Personal contributions](whatshipped/contributions.py) uses only the selected author’s PR commit subjects as technical evidence. It groups up to 14 commits per request by PR, then checks that each set of returned IDs exactly matches its source group. The server maps those IDs back to commit hashes. Review-only periods keep their activity log. If generation or validation fails, the report keeps the source records and shows a warning. This checks attribution and citation coverage. Commit subjects alone cannot verify implementation or deployment.
+- [Report generation](whatshipped/edition.py) uses an authenticated POST for missing summaries of the selected snapshot. DeepSeek receives scoped evidence in batches of up to 16 work items. The server validates item coverage and category names, retries malformed output once and keeps the source view if generation fails. Opening a cached version, reading the API with GET or exporting Markdown does not call the model. The server computes counts, timing, GitHub citations and the activity chart from events.
 - [Storage](whatshipped/store.py) keeps local SQLite snapshots, model responses and review decisions. Repeated model inputs reuse a cached response. Rejections and confirmations apply to matching source and target versions. A stale browser cannot overwrite a newer decision. Changing a link recomputes the grouping and plan without rewriting the underlying work summary.
 - [Report projection](whatshipped/reports.py) drives both the [React dashboard](web/src/main.tsx) and Markdown export. It groups compatible summaries under accepted milestones. [FastAPI](whatshipped/server.py) serves both on one origin. Use [status](http://127.0.0.1:8787/api/status) and [the current report](http://127.0.0.1:8787/api/report) to inspect the underlying data.
 
