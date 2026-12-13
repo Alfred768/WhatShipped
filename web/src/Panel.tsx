@@ -193,12 +193,16 @@ function Brief({ r, open }: Props) {
     <>
       <section className="briefText" tabIndex={0} aria-label="Report contents">
         <h3>Summary</h3>
-        <p>{reportSummary(r, activity)}</p>
+        <p>
+          {activity && !r.stats.changes && r.technicalContributions?.length
+            ? activity.summary
+            : reportSummary(r, activity)}
+        </p>
         {activity && (
           <>
             <h3>Contributions by PR</h3>
-            {r.summary && <p>{activity.summary}</p>}
-            {activity.groups.map(({ id, pull, label, entries }) => (
+            {r.summary && r.stats.changes > 0 && <p>{activity.summary}</p>}
+            {activity.groups.map(({ id, pull, label, entries, insights }) => (
               <div key={id}>
                 <h4>
                   {pull ? (
@@ -218,6 +222,23 @@ function Brief({ r, open }: Props) {
                     {pull.state} · opened by @{pull.author}
                   </small>
                 )}
+                {insights.map(({ detail, citations }, i) => (
+                  <p key={i} className="commitInsight">
+                    <strong>AI · </strong>
+                    {detail}{" "}
+                    {citations.map(({ sha, url }) => (
+                      <a
+                        className="inlineRef"
+                        key={sha}
+                        href={url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {sha.slice(0, 8)}
+                      </a>
+                    ))}
+                  </p>
+                ))}
                 <ul>
                   {entries.map((e, i) => (
                     <li key={i}>
@@ -791,6 +812,7 @@ export function Panel(props: Props) {
               {r.receipts.map((x, i) => (
                 <div className="receipt" key={i}>
                   <strong>
+                    {x.purpose && x.purpose + " · "}
                     {x.mode} · {x.receipt?.model}
                   </strong>
                   <p>

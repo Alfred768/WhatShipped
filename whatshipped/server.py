@@ -278,7 +278,9 @@ def create(start_sync=True, *, port=8787):
         account = request.state.account
         w = worker(account, repo)
         generate = request.method == "POST"
-        if generate and (scope != "contributor" or not version or not period):
+        if generate and (
+            scope not in ("contributor", "mine") or not version or not period
+        ):
             raise HTTPException(422, "Select a contributor, snapshot and period.")
         with closing(store.database(account.home)) as db:
             r = store.snapshot(db, repo, version)

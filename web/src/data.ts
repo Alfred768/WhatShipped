@@ -52,6 +52,7 @@ export type Goal = {
 export type Event = {
   day: string;
   id: string;
+  sha?: string;
   title: string;
   at: string;
   url: string;
@@ -109,6 +110,7 @@ export type Report = {
   issues: Task[];
   groups: Group[];
   summary: string;
+  technicalContributions?: { id: string; detail: string; shas: string[] }[];
   activitySummary?: string;
   alerts: string[];
   distribution: Record<string, number>;
@@ -160,6 +162,7 @@ export type Report = {
   };
   receipts: {
     mode: string;
+    purpose?: string;
     receipt?: { id: string; model: string; tokens: number; status: number };
   }[];
 };
@@ -267,6 +270,11 @@ export function contributions(r: Report) {
   }
   if (!byPR.size) return;
   const pulls = new Map(r.prs.map((p) => [p.id, p]));
+  const evidence = new Map(
+    r.events
+      .filter((e) => e.kind === "prCommit" && e.sha)
+      .map((e) => [e.sha, e]),
+  );
   const groups = Array.from(byPR, ([id, entries]) => {
     const commits = entries.filter((e) => e.kind === "prCommit").length;
     const reviews = entries.length - commits;
@@ -274,6 +282,20 @@ export function contributions(r: Report) {
       id,
       pull: pulls.get(id),
       entries,
+      insights: (r.technicalContributions ?? [])
+        .filter(
+          (g) =>
+            g.id === id &&
+            g.shas.length > 0 &&
+            g.shas.every((sha) => evidence.get(sha)?.id === id),
+        )
+        .map((g) => ({
+          detail: g.detail,
+          citations: g.shas.map((sha) => ({
+            sha,
+            url: evidence.get(sha)!.url,
+          })),
+        })),
       label: activityLabel(commits, reviews),
     };
   }).sort((a, b) => b.entries.length - a.entries.length);
@@ -296,7 +318,8 @@ function activityLabel(commits: number, reviews: number) {
 export type Contributions = NonNullable<ReturnType<typeof contributions>>;
 
 export function reportSummary(r: Report, activity = contributions(r)) {
-  if (r.needsBrief) return "Summarizing @" + r.contributor + "’s changes…";
+  if (r.needsBrief)
+    return "Summarizing @" + (r.contributor || r.viewer) + "’s changes…";
   if (r.summary) return r.summary;
   if (activity) {
     const breakdown = activity.groups

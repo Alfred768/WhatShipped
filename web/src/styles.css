@@ -1340,6 +1340,16 @@ button.outcomeLine:hover,
 .briefText strong {
   font-weight: 650;
 }
+.briefText .commitInsight {
+  border-left: 3px solid #89aaca;
+  background: #f4f8fc;
+  padding: 8px 12px;
+  margin: 10px 0;
+}
+.commitInsight .inlineRef {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
 .briefText li {
   margin: 8px 0;
 }

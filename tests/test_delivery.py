@@ -7,7 +7,7 @@ from copy import deepcopy
 import pytest
 from fastapi.testclient import TestClient
 
-from whatshipped import collector, delivery, reports, server, store
+from whatshipped import collector, contributions, delivery, reports, server, store
 from whatshipped.auth import Account
 from whatshipped.repository import identify, repo_name
 
@@ -609,7 +609,29 @@ def test_contributor_filter_rejects_mixed_or_unknown_scopes(client, query):
         assert client.get("/api/" + endpoint + "?" + query).status_code == 422
 
 
-def test_review_only_member_and_bot_cannot_inherit_delivery_or_ai(source):
+class CommitModel(Model):
+    def __init__(self):
+        self.inputs = []
+        self.latest = {"mode": "generated", "receipt": {"model": "mock", "status": 200}}
+
+    def infer(self, db, prompt, source, validate):
+        self.calls += 1
+        self.inputs.append(source)
+        assert "changes" not in source and "milestones" not in source
+        return validate(
+            dict(
+                groups=[
+                    dict(
+                        ids=([999] if self.invalid else group["ids"]),
+                        detail=f"Worked on {group['subjects'][0]}.",
+                    )
+                    for group in source["groups"]
+                ]
+            )
+        )
+
+
+def test_review_only_member_and_commit_author_cannot_inherit_delivery(source):
     fake, db = source
     pages = fake.pages
 
@@ -633,7 +655,7 @@ def test_review_only_member_and_bot_cannot_inherit_delivery_or_ai(source):
 
     fake.pages = participants
     snapshot = delivery.sync(db, model=Model())
-    model = Model()
+    model = CommitModel()
     for login, kind in [("casey", "review"), ("helper[bot]", "prCommit")]:
         row = reports.project(
             snapshot, scope="contributor", contributor=login, db=db, model=model
@@ -644,12 +666,19 @@ def test_review_only_member_and_bot_cannot_inherit_delivery_or_ai(source):
             "activitySummary"
         ]
         assert row["prs"][0]["number"] == 4 and row["planIds"] == []
-        assert not row["stats"]["changes"] and not row["summary"]
-        assert not row["needsBrief"] and not row["receipts"]
-    assert model.calls == 0
+        assert not row["stats"]["changes"] and not row["needsBrief"]
+        assert not row["outcomes"] and not row["groups"]
+        if kind == "review":
+            assert model.calls == 0 and not row["summary"] and not row["receipts"]
+        else:
+            assert "Update dependencies" in row["summary"] and row["receipts"]
+            assert row["technicalContributions"][0]["shas"] == ["other"]
+    assert model.calls == 1
 
 
-def test_contributor_commits_match_daily_weekly_picker_chart_and_export(source):
+def test_contributor_commits_match_daily_weekly_picker_chart_and_export(
+    source, monkeypatch
+):
     fake, db = source
     pages = fake.pages
 
@@ -680,6 +709,8 @@ def test_contributor_commits_match_daily_weekly_picker_chart_and_export(source):
 
     fake.pages = shared_work
     snapshot = delivery.sync(db, model=Model())
+    model = CommitModel()
+    monkeypatch.setattr(server, "DeepSeek", lambda: model)
     app = server.create(False)
     app.state.auth.sessions["alice-test"] = Account(
         1, "alice", "test-token", time.monotonic() + 60
@@ -703,7 +734,9 @@ def test_contributor_commits_match_daily_weekly_picker_chart_and_export(source):
             assert [d["prCommits"] for d in row["series"]][4:6] == [2, 6]
             assert not row["stats"]["changes"] and not row["outcomes"]
             assert not row["openIds"] and not row["planIds"]
-            assert not row["needsBrief"] and not row["receipts"] and not row["summary"]
+            assert (
+                row["needsBrief"] is True and not row["receipts"] and not row["summary"]
+            )
             assert row["viewer"] == "alice"
             assert len(row["events"]) == expected
             assert {e["author"] for e in row["events"]} == {"helper"}
@@ -713,11 +746,32 @@ def test_contributor_commits_match_daily_weekly_picker_chart_and_export(source):
             assert row["activitySummary"] in md and "## Contributions by PR" in md
             assert md.count("https://example.com/commit/feature") == expected
             assert "Improvement 9" not in md and "0 imported" not in md
+            before = model.calls
+            assert client.post("/api/report", params=args).status_code == 403
+            result = client.post("/api/report", params=args, headers=HEADERS).json()
+            assert model.calls == before + 1 and not result["needsBrief"]
+            assert result["summary"].startswith("Worked on Improvement")
+            assert not result["outcomes"] and not result["stats"]["changes"]
+            assert result["receipts"][0]["purpose"] == "PR commits"
+            assert "Improvement 9" not in str(model.inputs)
+            refs = {s for g in result["technicalContributions"] for s in g["shas"]}
+            assert refs == {e["sha"] for e in row["events"]}
+            cached = client.get("/api/report", params=args).json()
+            assert cached["receipts"][0]["mode"] == "cached"
+            assert cached["summary"] == result["summary"] and not cached["needsBrief"]
+            md = client.get("/api/export", params=args).text
+            assert (
+                result["summary"] in md
+                and md.count("https://example.com/commit/feature") == expected
+            )
+            assert model.calls == before + 1
             if expected == 8:
                 assert "merged · opened by @bob · 5 commits" in md
                 assert "draft · opened by @alice · 3 commits" in md
                 assert "No mainline changes" not in md
-    mine = reports.project(dict(snapshot, viewer="helper"), scope="mine")
+    assert model.calls == 3
+    mine = reports.project(dict(snapshot, viewer="helper"), scope="mine", db=db)
+    assert mine["technicalContributions"] == result["technicalContributions"]
     assert mine["stats"] == row["stats"] and mine["events"] == row["events"]
 
 
@@ -736,3 +790,136 @@ def test_contributor_ai_failure_keeps_sources_and_can_retry(source):
     assert not row["summary"] and row["alerts"] and row["groups"][0]["raw"]
     model.invalid = False
     assert load()["summary"] and model.calls == 2
+
+
+def test_my_work_summarizes_own_commits_and_recovers_from_invalid_citations(
+    source, monkeypatch
+):
+    fake, db = source
+    pages = fake.pages
+
+    def shared_work(route, **kw):
+        if route in ("/pulls/4/commits", "/pulls/6/commits"):
+            return [
+                dict(
+                    sha="unique-sha",
+                    author={"login": "alice"},
+                    html_url="https://example.com/unique",
+                    commit={
+                        "message": "Add a search filter",
+                        "committer": {"date": END},
+                    },
+                )
+            ]
+        return pages(route, **kw)
+
+    fake.pages = shared_work
+    r = delivery.sync(db, model=Model())
+    model = CommitModel()
+    model.invalid = True
+    monkeypatch.setattr(server, "DeepSeek", lambda: model)
+    app = server.create(False)
+    app.state.auth.sessions["alice-test"] = Account(
+        1, "alice", "test-token", time.monotonic() + 60
+    )
+    with TestClient(app, base_url=URL) as c:
+        c.cookies.set(app.state.auth.cookie, "alice-test")
+        args = dict(scope="mine", period="weekly-2026-12-07", version=r["version"])
+        base = c.get("/api/report", params=args).json()
+        assert base["needsBrief"] is True and base["stats"]["prCommits"] == 1
+        assert model.calls == 0
+        for invalid in [
+            dict(args, scope="all"),
+            dict(args, contributor="bob"),
+            dict(scope="mine"),
+        ]:
+            assert (
+                c.post("/api/report", params=invalid, headers=HEADERS).status_code
+                == 422
+            )
+        failed = c.post("/api/report", params=args, headers=HEADERS).json()
+        assert failed["alerts"] and not failed["technicalContributions"]
+        assert (
+            failed["events"] == base["events"] and failed["summary"] == base["summary"]
+        )
+        assert c.get("/api/report", params=args).json()["needsBrief"] is True
+        model.invalid = False
+        result = c.post("/api/report", params=args, headers=HEADERS).json()
+        assert result["technicalContributions"][0]["shas"] == ["unique-sha"]
+        assert (
+            result["stats"] == base["stats"] and result["outcomes"] == base["outcomes"]
+        )
+        assert result["milestones"] == base["milestones"]
+        assert model.calls == 2 and not result["alerts"]
+        assert c.get("/api/report").json()["technicalContributions"] == []
+        assert "Add a search filter" in c.get("/api/export", params=args).text
+        assert model.calls == 2
+
+
+@pytest.mark.parametrize(
+    "ids",
+    [
+        [[1, 3], [2]],
+        [[1, 1], [3]],
+        [[1], [3]],
+        [[True, 2], [3]],
+        [[1, 2], [4]],
+        [[1, 2, 3]],
+    ],
+)
+def test_technical_groups_reject_cross_pr_duplicate_missing_or_invented_ids(ids):
+    batch = [dict(id="p1", sha="a"), dict(id="p1", sha="b"), dict(id="p2", sha="c")]
+    with pytest.raises(ValueError):
+        contributions.validate_groups(
+            batch,
+            {"groups": [dict(ids=refs, detail="Changed filtering.") for refs in ids]},
+        )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Merged the entire PR.",
+        "Deployed changes.",
+        "Tests passed.",
+        "See https://example.org",
+    ],
+)
+def test_technical_groups_reject_unsupported_claims(text):
+    with pytest.raises(ValueError):
+        contributions.validate_groups(
+            [dict(id="p1", sha="only")], {"groups": [dict(ids=[1], detail=text)]}
+        )
+
+
+def test_personal_cache_tracks_commit_evidence_across_syncs(source):
+    _, db = source
+    model = CommitModel()
+    report = dict(repo="sample/app", model="mock", version=1)
+    entries = [
+        dict(
+            id="p1",
+            sha=f"s{i}",
+            title=f"Feature {i}",
+            author="alice",
+            kind="prCommit",
+            at=NOW,
+        )
+        for i in range(15)
+    ]
+    entries.append(dict(entries[0], author="bob", title="Excluded"))
+
+    def load():
+        return contributions.technical_brief(
+            db, model, report, "weekly-2026-12-07", "alice", entries
+        )
+
+    groups, receipts, errors, needs = load()
+    assert sum(len(g["shas"]) for g in groups) == 15
+    assert len(receipts) == 2 and not errors and not needs
+    assert "Excluded" not in str(model.inputs)
+    report["version"] = 2
+    assert load()[1][0]["mode"] == "cached" and model.calls == 2
+    entries[0]["sha"] = "newsha"
+    assert "newsha" in {sha for g in load()[0] for sha in g["shas"]}
+    assert model.calls == 4

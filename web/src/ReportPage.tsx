@@ -185,6 +185,10 @@ export function ReportPage({
   const { stats } = r;
   const activity = contributions(r);
   const participationOnly = activity && !stats.changes;
+  const technical =
+    activity?.groups.flatMap((group) =>
+      group.insights.map((insight) => ({ ...insight, id: group.id })),
+    ) ?? [];
   const other = r.events.filter((e) => !["direct", "merged"].includes(e.kind));
   const byPR = activity && (
     <ContributionsByPR activity={activity} open={open} />
@@ -196,7 +200,11 @@ export function ReportPage({
         <div className="panelHeading">
           <h2>
             {r.summary && <Sparkles size={17} className="accent" />}
-            {r.summary ? "AI Summary" : "Activity Summary"}
+            {technical.length > 0
+              ? "AI Technical Summary"
+              : r.summary
+                ? "AI Summary"
+                : "Activity Summary"}
           </h2>
           <div className="actions">
             <button
@@ -211,8 +219,54 @@ export function ReportPage({
             </button>
           </div>
         </div>
-        <p aria-live="polite">{reportSummary(r, activity)}</p>
+        {technical.length > 0 ? (
+          <div aria-live="polite">
+            {technical.slice(0, 3).map((g) => (
+              <p key={g.citations[0].sha}>
+                <button
+                  className="inlineRef"
+                  onClick={() =>
+                    open({
+                      kind: "events",
+                      name: "Contributions to " + refLabel(g.id),
+                      pullId: g.id,
+                    })
+                  }
+                >
+                  {refLabel(g.id)}
+                </button>
+                {g.detail}
+              </p>
+            ))}
+            {technical.length > 3 && (
+              <p>
+                <button
+                  className="plainLink"
+                  onClick={() => open({ kind: "brief" })}
+                >
+                  View all {technical.length} summaries <ArrowRight />
+                </button>
+              </p>
+            )}
+          </div>
+        ) : (
+          <p aria-live="polite">{reportSummary(r, activity)}</p>
+        )}
+        {activity &&
+          activity.commits > 0 &&
+          r.technicalContributions === undefined && (
+            <p role="status">
+              This server predates AI commit summaries. Restart WhatShipped to
+              load the updated backend.
+            </p>
+          )}
         <div className="summaryMeta">
+          {technical.length > 0 && (
+            <button onClick={() => open({ kind: "sync" })}>
+              DeepSeek · {activity?.commits} commit{" "}
+              {activity?.commits === 1 ? "source" : "sources"} <ChevronRight />
+            </button>
+          )}
           {stats.imported > 0 && !participationOnly ? (
             <button onClick={() => open({ kind: "imports" })}>
               {stats.imported} imported{" "}

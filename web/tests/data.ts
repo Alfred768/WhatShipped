@@ -181,3 +181,40 @@ test("a daily selection keeps the whole week's bars, without double counting rev
   );
   assert.equal(exportText(r, "server evidence"), "server evidence");
 });
+
+test("technical contributions cite only the selected PR's scoped commit links", () => {
+  const r = weeklyParticipation();
+  r.events.forEach((e, i) => (e.sha = "commit" + i));
+  r.technicalContributions = [
+    {
+      id: "p13",
+      detail: "Added report filters.",
+      shas: ["commit0", "commit1"],
+    },
+    { id: "p17", detail: "Fixed warnings.", shas: ["commit5"] },
+    { id: "p17", detail: "Cross-PR evidence.", shas: ["commit5", "commit1"] },
+    { id: "p13", detail: "Nonexistent evidence.", shas: ["other"] },
+  ];
+  const groups = contributions(r)!.groups;
+  assert.deepEqual(
+    groups.map((g) => g.insights.map((i) => i.detail)),
+    [["Added report filters."], ["Fixed warnings."]],
+  );
+  assert.deepEqual(
+    groups[0].insights[0].citations.map((c) => c.url),
+    ["/commit/0", "/commit/1"],
+  );
+  assert.equal(changes(r).length, 0);
+  assert.equal(contributions({ ...r, scope: "all" }), undefined);
+});
+test("My work requests its own account's summary without impersonating a contributor", () => {
+  const r = {
+    ...weeklyParticipation(),
+    scope: "mine",
+    contributor: null,
+    needsBrief: true,
+  };
+  assert.match(reportSummary(r), /@owner/);
+  assert.equal(new URLSearchParams(params(r)).get("scope"), "mine");
+  assert.equal(new URLSearchParams(params(r)).has("contributor"), false);
+});

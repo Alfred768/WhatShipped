@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from statistics import median
 
 from . import store
+from .contributions import technical_brief
 from .delivery import local, monday, raw_groups, summarize, work
 from .periods import calendar, span
 
@@ -46,6 +47,7 @@ def participation(r):
                 day=str(local(c["at"], r["zone"])),
                 id=p["id"],
                 kind="prCommit",
+                sha=c["sha"],
                 title=f"#{p['number']} · {c['title']}",
                 author=c["author"],
                 url=c["url"],
@@ -204,6 +206,9 @@ def project(r, period=None, scope="all", contributor=None, *, db=None, model=Non
     total = sum(included(e["at"]) for e in work(r["events"]))
     brief, needs_brief = selected_brief(
         r, period, scope, contributor, changes, total, db, model
+    )
+    technical, receipts, warnings, needs_technical = technical_brief(
+        db, model, r, period, subject, events
     )
     prs = []
     author_prs = set()
@@ -371,7 +376,7 @@ def project(r, period=None, scope="all", contributor=None, *, db=None, model=Non
         scope=scope,
         contributor=contributor,
         contributors=contributors,
-        needsBrief=needs_brief,
+        needsBrief=needs_brief or needs_technical,
         asOf=r["asOf"],
         goal=r["goal"],
         milestones=milestones,
@@ -379,7 +384,8 @@ def project(r, period=None, scope="all", contributor=None, *, db=None, model=Non
         prs=prs,
         events=events,
         series=series,
-        summary=brief["summary"],
+        summary=brief["summary"] or " ".join(g["detail"] for g in technical[:3]),
+        technicalContributions=technical,
         activitySummary=activity_summary,
         groups=groups,
         distribution=labels,
@@ -392,10 +398,9 @@ def project(r, period=None, scope="all", contributor=None, *, db=None, model=Non
         planIds=[p["id"] for p in prs if p["id"] in author_prs],
         # Earlier snapshots kept only a global warning. A raw group marks
         # the selection that actually fell back, even in those snapshots.
-        alerts=brief.get(
-            "alerts", r["alerts"] if any(g.get("raw") for g in groups) else []
-        ),
-        receipts=brief["receipts"],
+        alerts=warnings
+        + brief.get("alerts", r["alerts"] if any(g.get("raw") for g in groups) else []),
+        receipts=brief["receipts"] + receipts,
         sync=dict(
             calls=r["calls"],
             tokens=r["tokens"],
@@ -472,9 +477,15 @@ def markdown(view):
             )
             breakdown = activity_label(Counter(e["kind"] for e in entries))
             lines.extend(["", f"### {heading} · {breakdown}"])
+            for group in view["technicalContributions"]:
+                if group["id"] == identifier:
+                    refs = ", ".join(sha[:8] for sha in group["shas"])
+                    lines.append(f"- **AI** · {plain(group['detail'])} ({refs})")
             for e in entries:
                 kind = "Commit" if e["kind"] == "prCommit" else "Review"
                 title = e["title"].removeprefix(label + " · ")
+                if e["kind"] == "prCommit":
+                    title = e["sha"][:8] + " · " + title
                 lines.append(f"- {e['day']} · {kind} · [{plain(title)}]({e['url']})")
     evidence = {e["id"]: e for e in work(view["events"])}
     for group in view["outcomes"]:
