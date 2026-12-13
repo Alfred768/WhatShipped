@@ -2,12 +2,9 @@ import { useState, useEffect, type ReactNode } from "react";
 import {
   ArrowUpRight,
   CalendarDays,
-  ChartNoAxesColumn,
-  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronsUpDown,
   CircleHelp,
   FileText,
   GitCommitHorizontal,
@@ -25,7 +22,7 @@ import { Logo } from "./Logo";
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import {
   clock,
-  count,
+  scopeLogins,
   dailyPeriod,
   plus,
   type Report,
@@ -47,7 +44,6 @@ type ShellProps = {
   r: Report;
   status: Status;
   onSync: () => void;
-  setScope: (s: string) => void;
   children: ReactNode;
 };
 
@@ -58,7 +54,6 @@ export function Workspace({
   r,
   status,
   onSync,
-  setScope,
   children,
 }: ShellProps) {
   const [collapsed, collapse] = useState(false);
@@ -104,12 +99,6 @@ export function Workspace({
             {m.page === "plan" && pending > 0 && <small>{pending}</small>}
           </button>
         ))}
-        <button
-          onClick={wrap(() => open({ kind: "events", name: "Activity log" }))}
-        >
-          <ChartNoAxesColumn />
-          Activity log
-        </button>
         <button onClick={wrap(() => open({ kind: "history" }))}>
           <History />
           Report history
@@ -146,55 +135,6 @@ export function Workspace({
           <button className="action" disabled={status.busy} onClick={onSync}>
             <RefreshCw className={status.busy ? "spin" : ""} />
             {status.busy ? "Syncing…" : "Sync GitHub"}
-          </button>
-        </div>
-        <div
-          className="accountWrap"
-          onBlur={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget)) showAccount(false);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") showAccount(false);
-          }}
-        >
-          {account && (
-            <div className="accountMenu">
-              <button
-                onClick={wrap(() => {
-                  go("reports");
-                  setScope("all");
-                })}
-              >
-                All contributors{r.scope === "all" && <Check />}
-              </button>
-              <button
-                disabled={!r.viewer}
-                onClick={wrap(() => {
-                  go("reports");
-                  setScope("mine");
-                })}
-              >
-                My work{r.scope === "mine" && <Check />}
-              </button>
-              <a
-                href={"https://github.com/" + r.repo}
-                rel="noreferrer"
-                target="_blank"
-              >
-                Open repository
-                <ArrowUpRight />
-              </a>
-              <SignOut />
-            </div>
-          )}
-          <button
-            className="account"
-            onClick={() => showAccount(!account)}
-            aria-expanded={account}
-          >
-            <span>{(r.viewer || "L")[0].toUpperCase()}</span>
-            <strong>{r.viewer || "Local user"}</strong>
-            <ChevronsUpDown />
           </button>
         </div>
       </div>
@@ -238,6 +178,41 @@ export function Workspace({
             )}{" "}
             <ChevronDown />
           </button>
+          <div
+            className="accountWrap"
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget))
+                showAccount(false);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") showAccount(false);
+            }}
+          >
+            <button
+              className="account"
+              aria-label="Account menu"
+              onClick={() => showAccount(!account)}
+              aria-expanded={account}
+            >
+              <span>{(r.viewer || "L").slice(0, 2).toUpperCase()}</span>
+              <ChevronDown size={14} />
+            </button>
+            {account && (
+              <div className="accountMenu">
+                <div className="sessionIdentity">
+                  Signed in as <b>@{r.viewer}</b>
+                </div>
+                <a
+                  href={"https://github.com/" + r.repo}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open repository <ArrowUpRight />
+                </a>
+                <SignOut />
+              </div>
+            )}
+          </div>
         </header>
         <div className="page">{children}</div>
       </main>
@@ -267,8 +242,9 @@ export function Controls({
     daily = r.period.startsWith("daily"),
     stamp = r.period.slice(r.period.indexOf("-") + 1);
   const step = daily ? 1 : 7;
-  const commitCount =
-    r.stats.prCommits ?? r.events.filter((e) => e.kind === "prCommit").length;
+  const people = scopeLogins(r);
+  const [expanded, expand] = useState(false);
+  const members = expanded ? people : people.slice(0, 6);
   const nav = (delta: number) =>
     setPeriod((daily ? "daily-" : "weekly-") + plus(stamp, step * delta));
   return (
@@ -319,29 +295,6 @@ export function Controls({
           </select>
           <ChevronDown />
         </label>
-        <div
-          className="toggle scopeToggle"
-          role="group"
-          aria-label="Report scope"
-        >
-          <button
-            aria-pressed={scope === "all"}
-            onClick={() => setScope("all")}
-          >
-            All contributors
-          </button>
-          <button
-            aria-pressed={scope === "mine"}
-            disabled={!r.viewer}
-            title={
-              r.viewer ? "Activity for @" + r.viewer : "Sign in with GitHub"
-            }
-            onClick={() => setScope("mine")}
-          >
-            My work
-          </button>
-          {r.contributors && <ContributorFilter r={r} select={setScope} />}
-        </div>
         <div className="toggle">
           <button
             aria-pressed={!daily}
@@ -357,42 +310,70 @@ export function Controls({
           </button>
         </div>
       </div>
-      {!r.contributors && (
-        <p className="scopeNote" role="status">
-          Restart the local WhatShipped server to enable the contributor filter.
-        </p>
-      )}
-      {!r.viewer && (
-        <p className="scopeNote">Sign in with GitHub to view your activity.</p>
-      )}
-      {r.scope === "all" && r.viewer && (
-        <p className="scopeNote">
-          All contributors · Signed in as <strong>@{r.viewer}</strong>
-          {r.contributors && (
-            <>
-              {" "}
-              · {r.contributors.length} imported contributor
-              {r.contributors.length === 1 ? "" : "s"}
-            </>
+      <section className="wsScope">
+        <div className="wsScopeChoice">
+          <h2>Reporting scope</h2>
+          <div
+            className="toggle scopeToggle"
+            role="group"
+            aria-label="Reporting scope"
+          >
+            <button
+              aria-pressed={scope === "all"}
+              onClick={() => setScope("all")}
+            >
+              All contributors (
+              {r.scope === "all"
+                ? people.length
+                : (r.contributors ?? []).filter(
+                    (c) =>
+                      c.changes ||
+                      c.commits ||
+                      c.branchCommits ||
+                      c.opened ||
+                      c.reviews,
+                  ).length}
+              )
+            </button>
+            <button
+              aria-pressed={scope === "mine"}
+              disabled={!r.viewer}
+              onClick={() => setScope("mine")}
+            >
+              My work
+            </button>
+            {r.contributors && <ContributorFilter r={r} select={setScope} />}
+          </div>
+        </div>
+        <div className="wsRoster" role="status">
+          {members.map((login) => (
+            <button
+              key={login}
+              onClick={() =>
+                setScope(login === r.viewer ? "mine" : "@" + login)
+              }
+            >
+              @{login}
+            </button>
+          ))}
+          {people.length > 6 && (
+            <button onClick={() => expand(!expanded)}>
+              {expanded ? "Show less" : "+" + (people.length - 6) + " more"}
+            </button>
           )}
-        </p>
-      )}
-      {r.scope !== "all" && (
-        <p className="scopeNote" role="status">
-          <strong>@{r.contributor || r.viewer}</strong>
-          {commitCount > 0 && <> · {count(commitCount, "commit")} on PRs</>}
-          {r.stats.reviews > 0 && (
-            <> · {count(r.stats.reviews, "review")}</>
-          )} · {r.stats.changes} of {count(r.teamChanges, "mainline change")}
-          {r.contributor && <> · Signed in as @{r.viewer}</>}
-          <span>
-            {r.stats.changes > 0 && r.stats.changes === r.teamChanges
-              ? "All mainline changes in this period are attributed to this account."
-              : r.events.length === 0
-                ? "No matching activity in this period."
-                : "Merges count toward the PR author. Commits and reviews count toward their own authors."}
-          </span>
-        </p>
+          {!people.length && <span>No linked contributors in this period</span>}
+          {scope !== "all" && !r.events.length && (
+            <span> · No activity in this period</span>
+          )}
+        </div>
+      </section>
+      {!r.branchWork && (
+        <div className="warn" role="status">
+          This older server lacks branch and version history.{" "}
+          <a className="plainLink" href="http://127.0.0.1:8789/reports">
+            Open updated WhatShipped ↗
+          </a>
+        </div>
       )}
     </div>
   );

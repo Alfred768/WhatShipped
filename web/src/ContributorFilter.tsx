@@ -4,7 +4,13 @@ import { Check, ChevronDown, Search, Users } from "lucide-react";
 import { count, type Contributor, type Report } from "./data";
 
 function activity(c: Contributor) {
-  if (c.changes) return count(c.changes, "change");
+  if (c.branchCommits) {
+    const other = c.changes + c.opened + c.commits + c.reviews;
+    return other
+      ? count(other + c.branchCommits, "event")
+      : count(c.branchCommits, "branch commit");
+  }
+  if (c.changes) return count(c.changes, "mainline change");
   if (c.reviews) return count(c.reviews, "review");
   if (c.commits) return count(c.commits, "commit") + " on PRs";
   if (c.opened) return count(c.opened, "new PR");
@@ -41,12 +47,18 @@ export function ContributorFilter({
       <Popover.Trigger asChild>
         <button
           className="memberTrigger"
-          aria-label="Filter by contributor"
+          aria-label={
+            r.contributor
+              ? "Select contributor, current @" + r.contributor
+              : "Select contributor"
+          }
           aria-pressed={!!r.contributor}
           title={r.contributor ? "@" + r.contributor : "Filter by contributor"}
         >
           <Users size={15} />
-          <span>{r.contributor ? "@" + r.contributor : "Contributor"}</span>
+          <span>
+            {r.contributor ? "@" + r.contributor : "Select contributor"}
+          </span>
           <ChevronDown size={14} />
         </button>
       </Popover.Trigger>
@@ -108,7 +120,6 @@ export function ContributorFilter({
                 </span>
                 <span className="memberHandle" title={"@" + c.login}>
                   @{c.login}
-                  {c.login === r.viewer && " (you)"}
                 </span>
                 <small>{activity(c)}</small>
                 {selected === c.login && <Check size={15} />}

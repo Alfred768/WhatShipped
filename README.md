@@ -6,7 +6,7 @@ What changed this week, which project goals did it support, and what is still op
 
 ## Two workflows
 
-1. **Reports** — Pick a repository or use **Integration → Add Integration** to connect a public GitHub URL. Choose **All contributors**, **My work** or search for a GitHub login under **Contributor**. Weekly shows the whole date range. Daily opens its latest active day, or the last elapsed day of a quiet week. Click a chart date to select a specific day, including one with zero merges. Open **View Report** and click a PR number to inspect the GitHub sources. **Back** returns to the brief. **Share** copies or downloads the selected snapshot as Markdown.
+1. **Reports** — Pick a repository or use **Integration → Add Integration** to connect a public GitHub URL. Choose **All contributors**, **My work** or search for a GitHub login under **Select contributor**. Weekly shows the whole date range. Daily opens its latest active day, or the last elapsed day of a quiet week. Click a chart date to select a specific day, including one with zero merges. Open **View Report** and click a PR number to inspect the GitHub sources. **Back** returns to the brief. **Share** lets you copy, download or share a read-only Markdown snapshot.
 2. **Planned vs shipped** — Follow the project goal to a milestone, then to its merged and pending PRs. Check the issue status and follow the GitHub files or revision link. Confirm or reject a suggestion, unlink an incorrect reference, or link a PR manually. Undo and report history let you inspect earlier decisions. All edits stay local.
 
 A merge establishes that code reached the default branch. A release, a successful test run and a completed milestone each require additional evidence.
@@ -17,13 +17,32 @@ A repository URL selects a public data source. Sign in through GitHub in the bro
 
 A merge belongs to the PR author. Direct commits use the GitHub login, with unlinked Git display names excluded from personal totals. Reviews and commits to others’ PRs count as participation. A commit shared between PRs appears once in that activity. A personal AI brief can describe authored commits even when somebody else opened the PR. Reviews appear as activity with links. A repository can contain work outside the imported window.
 
-**Contributor** searches linked authors and reviewers from the current repository snapshot. Counts reflect the selected day or week. Pick a handle to filter changes, reviews, activity charts, milestone evidence and Markdown exports. The account menu continues to show the signed-in user. Switching repositories clears the selection.
+**Select contributor** searches linked authors and reviewers from the current repository snapshot. Counts reflect the selected day or week. Pick a handle to filter changes, reviews, activity charts, milestone evidence and Markdown exports. The avatar menu at the top right shows the signed-in account. **Reporting scope** lists the people included in the current report. Switching repositories clears the selection.
 
-**Check a contributor report.** Pick someone who committed to a PR opened by another person. Switch from Daily to Weekly within the same snapshot. The weekly count of commits on PRs should equal the sum of the seven daily counts. A PR with contributions on two days counts once for the week. Expand the commit count under each item to inspect dated evidence and individual AI citations. The PR badge names its original author. In **GitHub records**, open the activity log to see reviews. Select **DeepSeek summary** to inspect the model receipts.
+**Check a contributor report.** Pick someone who committed to a PR opened by another person. Switch from Daily to Weekly within the same snapshot. The weekly count of commits on PRs should equal the sum of the seven daily counts. A PR with contributions on two days counts once for the week. Expand the commit count under each item to inspect dated evidence and individual AI citations. The PR badge names its original author. Click **Events** to see each contribution or review in the activity log. Select **DeepSeek summary** to inspect the model receipts.
 
-The dashboard shows source records immediately. Selecting **Contributor** or **My work** can trigger a POST to generate missing AI summaries for the selected snapshot and period. GET and Markdown export read saved results. Mainline summaries are kept separate from technical contributions. The latter can be reused across syncs when the selected commit evidence, repository, author, period, model and prompt are unchanged. Each account has its own cache.
+The dashboard shows source records immediately. Selecting **Select contributor** or **My work** can trigger a POST to generate missing AI summaries for the selected snapshot and period. GET and Markdown export read saved results. Mainline summaries are kept separate from technical contributions. The latter can be reused across syncs when the selected commit evidence, repository, author, period, model and prompt are unchanged. Each account has its own cache.
 
 **Example from this repository.** In the Dec 7–13, 2026 report, `@codex` contributed five commits to [#13](https://github.com/Alfred768/WhatShipped/pull/13/commits) and three to [#17](https://github.com/Alfred768/WhatShipped/pull/17/commits). Those PRs were opened by another account. The original report showed zero mainline changes and omitted the contributor’s technical work. The new summary describes these commits and keeps both merge and milestone credit with the original PR author.
+
+## Work before a pull request
+
+**Active branches** shows pushed work in the selected period. Open a row to inspect the commit subject, author, time and GitHub link. **No PR** identifies branch commits outside the imported PRs. Drafts and open PRs show their number. This work appears on the activity timeline and in the in-progress section. Only default-branch deliveries contribute to the mainline total.
+
+The [collector](whatshipped/collector.py) reads each distinct remote tip, caches its history by SHA and time window, and excludes commits already represented by the default branch or PRs. Identical SHAs on multiple branches count once. When a PR opens, its commit evidence takes precedence. The PR opening and eventual merge are separate events. Commit dates use Git's committer timestamp in the project time zone. The report cannot see unpushed edits, recover a branch deleted between polls or equate every rewritten SHA after a force-push or rebase. An inaccessible tip or more than 1,000 commits on a single tip flags incomplete coverage.
+
+**Live check, Dec 13, 2026.** Pushing [c602a96](https://github.com/Alfred768/WhatShipped/commit/c602a969c8ba69d0f3761de9fbfe6a4c91b4aa74) to `feature/branch-report-history` before opening a PR changed the project's Dec 7–13 report from 43 to 44 events. Both versions had seven merged PRs. The [lifecycle test](tests/test_delivery.py) follows one commit from two branch names into a draft and through merge.
+
+## Find, revisit and share a report
+
+| Question | Where to look |
+| --- | --- |
+| Who worked on this public repository? | **Reporting scope → All contributors** includes linked participants in the selected period. Unlinked events stay in the totals. **My work** uses the verified GitHub login. **Select contributor** follows another handle without changing your account. |
+| What happened on a date? | **Report history → Daily / Weekly** lists one row per period for the selected repository and scope. **Events** opens the underlying activity within a report. |
+| What did we say at the time? | **View Report → Version history** lists changes to that period. Saved reports preserve the displayed summary and Markdown. A source snapshot can reconstruct an earlier view from recorded activity, without generating new prose. Identical consecutive results collapse. **Return to latest** exits the read-only view. |
+| What can a teammate see? | **Share → Share with a GitHub account** sends only the preview to a verified recipient's **Report history → Shared library** on this same installation. The sender can revoke access there. Copies already downloaded cannot be recalled. |
+
+Connected repositories, private decisions, feedback and report history belong to the signed-in account. A shared copy contains any visible local milestone names. Sharing grants no access to the original workspace and sends no email. Anyone who can sign in can connect the same public repository independently. This local demo has no organization roles, shared repository administration or private-repository access.
 
 ## Where milestones come from
 
@@ -43,10 +62,10 @@ Put `DEEPSEEK_API_KEY` and optionally `MODEL_ID` in a local `.env` at the projec
 ./start.command
 ```
 
-1. Open the address printed at startup. The default is [port 8787](http://127.0.0.1:8787/reports). If an earlier process already occupies it, the launcher tries [port 8788](http://127.0.0.1:8788/reports). Keep the terminal open. The first run installs dependencies and builds the UI.
+1. Open the address printed at startup. The default is [port 8787](http://127.0.0.1:8787/reports). If an earlier process already occupies it, the launcher tries [port 8788](http://127.0.0.1:8788/reports) and then [port 8789](http://127.0.0.1:8789/reports). Run a single current server. Once a repository has branch coverage, the database rejects older syncs that would silently lose it. Keep the terminal open. The first run installs dependencies and builds the UI.
 2. On a new installation, sign in to GitHub in the same browser first. Return to WhatShipped and choose **Set up GitHub sign-in**. If GitHub shows **Confirm access**, verify your account on GitHub. Review and create the private GitHub App. This one-time [manifest registration](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) requests no additional permissions or webhooks. The server keeps the client ID and secret in a local owner-only file under the ignored runtime directory.
 3. Choose **Sign in with GitHub** or continue directly from registration. Confirm the account on GitHub. The browser returns to the dashboard after authorization. Open **Integration → Add Integration** to select one of your 100 most recently pushed public repositories or enter another public URL.
-4. Choose **All contributors**, **My work** or **Contributor** in the report filters. To switch accounts, use **Sign out** in the account menu and sign in again. Each account gets separate SQLite storage for connected repositories, report history, model cache and review decisions. A fresh account starts with the public WhatShipped example.
+4. Choose **All contributors**, **My work** or **Select contributor** in the report filters. To switch accounts, use **Sign out** in the account menu and sign in again. Each account gets separate SQLite storage for connected repositories, report history, model cache and review decisions. A fresh account starts with the public WhatShipped example.
 
 Each setup or sign-in request lasts ten minutes. If GitHub shows an invalid manifest or a blank app form before creation, return to the local dashboard and start setup again. Reloading GitHub's registration URL loses the form data. If you already created the app, check its settings before creating another.
 
@@ -70,9 +89,9 @@ On Dec 12, 2026, WhatShipped reported on its own development. Before [PR #13](ht
 | Mainline changes | PRs merged into the default branch in the selection plus first-parent commits without a matching merged PR. GitHub commit associations help identify rebased changes. |
 | Median time to merge | Median elapsed time from PR creation to merge for the selected default-branch merges. Empty periods show a dash. |
 | Open PRs | Open work and drafts at the period cutoff, including carryover. Older state is reconstructed from the available creation and close dates. |
-| Other activity | Events include PR openings, merges, closures, reviews, direct commits and PR commits. Commit SHAs count once across branches and remain visible after merge. First-parent merge commits do not add another event. |
+| Other activity | Events include PR openings, merges, closures, reviews, direct commits, PR commits and branch-only commits. Commit SHAs count once across branches and remain visible after merge. First-parent merge commits do not add another event. |
 | My work | PR authorship and commit authorship use the GitHub identity. My reviews are activity and do not give me ownership of another person's merge. |
-| Work distribution | One item per grouped mainline outcome plus each other PR with an opening, commit or other-base merge in the selection. Reviews and quiet carryover remain outside the denominator. Percentages use largest remainders at one decimal place. |
+| Work distribution | One item per grouped mainline outcome, branch-only group and other PR with an opening, commit or other-base merge in the selection. Reviews and quiet carryover remain outside the denominator. Percentages use largest remainders at one decimal place. |
 
 ## Reading a daily or weekly update
 
@@ -97,7 +116,7 @@ The [Gitmore example](https://gitmore.io/example.html) informed the reading orde
 
 ## How the design changed and who did what
 
-**Gaoyi Wu** framed the manager's question, chose this project's own GitHub activity as the data source, proposed grouping PRs into outcomes under milestones, and challenged a prototype that made a weekly start date look like the date of every merge. He requested explicit evidence, local corrections, a personal view and a simpler metadata-first workflow. He chose [Gitmore](https://gitmore.io/) as the visual reference for the sidebar, repository table, compact metrics and report dialog. The sidebar shows GitHub sync status and counts for this project.
+**Gaoyi Wu** framed the manager's question, chose this project's own GitHub activity as the data source, proposed grouping PRs into outcomes under milestones, and challenged a prototype that made a weekly start date look like the date of every merge. He requested explicit evidence, local corrections, a personal view and a simpler metadata-first workflow. He identified the gap before a PR opens, separated reporting scope from login, and proposed date-based history with versions inside the report. He chose [Gitmore](https://gitmore.io/) as the visual reference for the sidebar, repository table, compact metrics and report dialog. The sidebar shows GitHub sync status and counts for this project.
 
 **OpenAI Codex** implemented the collector, FastAPI service, SQLite history, model integration, UI, tests and documentation with that direction. It also checked the running dashboard against the repository. **DeepSeek** is the runtime summarizer and can propose issue or milestone matches. The implementation keeps those proposals separate from accepted links. Neither the dashboard nor the Git commit author alone establishes how much of a change was written by a human.
 
@@ -144,4 +163,4 @@ npm run build --prefix web
 
 Tests use isolated fixtures. They cover discovering a new merge, calendar boundaries, PR and commit overlap, personal filtering, failed model responses, repository isolation, local corrections, undo and stale snapshots. The live dashboard has no fixture data path.
 
-This is a single-process, local demo for small public repositories. Browser accounts are isolated within the app. Anyone with direct access to the host's files may still read local data. A sync stops if the selected activity exceeds 500 PRs, 500 issue records including PRs, or 500 first-parent commits. Task history reflects available GitHub data and may miss older reopens or edits. The UI shows the latest 30 saved versions per repository. Earlier saved data remains in local SQLite. The app supports manual sharing, with no external email or Slack deliveries. It uses GitHub Issues as the task tracker. It does not infer deployment, score engineers or replicate a third party's private ranking or prompting logic.
+This is a single-process, local demo for small public repositories. Browser accounts are isolated within the app. Anyone with direct access to the host's files may still read local data. A sync stops if the selected activity exceeds 500 PRs, 500 issue records including PRs, or 500 first-parent commits. Task history reflects available GitHub data and may miss older reopens or edits. The calendar and version list read retained SQLite snapshots across sync windows. The app supports manual sharing, with no external email or Slack deliveries. It uses GitHub Issues as the task tracker. It does not infer deployment, score engineers or replicate a third party's private ranking or prompting logic.

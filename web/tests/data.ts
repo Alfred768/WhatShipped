@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   clock,
   eventsInBin,
+  commitEvidence,
+  scopeLogins,
   distributionRows,
   duration,
   dailyPeriod,
@@ -265,4 +267,33 @@ test("weekly shares stay consistent between charts and Markdown during an upgrad
     [12.5, 12.5, 75],
   );
   assert.equal(exportText(r, "| Tests | 1 | 13% |"), "| Tests | 1 | 12.5% |");
+});
+
+test("reporting scope tracks participants independently from sign-in", () => {
+  const report = {
+    viewer: "alice",
+    scope: "all",
+    events: [
+      { author: "bob", kind: "branchCommit" },
+      { author: "bob", kind: "prCommit" },
+      { author: "alice", kind: "review" },
+      { author: "[unlinked]", kind: "direct" },
+    ],
+  } as Report;
+  assert.deepEqual(scopeLogins(report), ["bob", "alice"]);
+  assert.deepEqual(scopeLogins({ ...report, scope: "mine" }), ["alice"]);
+  assert.deepEqual(
+    scopeLogins({ ...report, scope: "contributor", contributor: "bob" }),
+    ["bob"],
+  );
+  assert.deepEqual(report.events.map(commitEvidence), [
+    true,
+    true,
+    false,
+    true,
+  ]);
+  assert.deepEqual(
+    changes(report).map((e) => e.kind),
+    ["direct"],
+  );
 });

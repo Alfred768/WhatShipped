@@ -11,7 +11,8 @@ import time
 from dataclasses import dataclass, field
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import HTTPRedirectHandler, Request as Outbound, build_opener
+from urllib.request import HTTPRedirectHandler, build_opener
+from urllib.request import Request as Outbound
 
 from dotenv import dotenv_values
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -237,7 +238,7 @@ class GitHubLogin:
                 callback_urls=[self.callback]
                 + [
                     f"http://127.0.0.1:{p}/auth/callback"
-                    for p in (8787, 8788)
+                    for p in (8787, 8788, 8789)
                     if self.origin != f"http://127.0.0.1:{p}"
                 ],
                 public=False,

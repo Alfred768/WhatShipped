@@ -53,6 +53,7 @@ export type Event = {
   day: string;
   id: string;
   sha?: string;
+  branches?: string[];
   title: string;
   at: string;
   url: string;
@@ -85,6 +86,7 @@ export type Contributor = {
   changes: number;
   reviews: number;
   commits: number;
+  branchCommits?: number;
   opened: number;
 };
 export type Story = {
@@ -126,7 +128,15 @@ export type Edition = {
   pending: boolean;
   feedback: boolean | null;
 };
+export type BranchWork = {
+  branches: string[];
+  pr: string | null;
+  state: string;
+  shas: string[];
+};
 export type Report = {
+  branchWork?: BranchWork[];
+  saved?: boolean;
   edition?: Edition;
   repo: string;
   viewer: string;
@@ -193,6 +203,8 @@ export type Report = {
     finished: string;
     model: string;
     branches: Record<string, string>;
+    branchCoverage?: boolean;
+    branchGaps?: string[];
     totalPrs: number;
     commits: number;
     calls: number;
@@ -225,6 +237,7 @@ export type View =
       eventKind?: string;
       pullId?: string;
       bin?: number;
+      shas?: string[];
     }
   | { kind: "goal"; id: string }
   | { kind: "task"; n: number }
@@ -237,6 +250,7 @@ export type View =
         | "addMilestone"
         | "guide"
         | "history"
+        | "versions"
         | "sync"
         | "share";
     };
@@ -278,6 +292,7 @@ export const labels: Record<string, string> = {
   merged: "Merged PR",
   direct: "Direct commit",
   branch: "Open work",
+  branchCommit: "Branch commit",
   prCommit: "PR commit",
   opened: "Opened PR",
   closed: "Closed PR",
@@ -521,3 +536,18 @@ export async function api<T>(url: string, body?: unknown): Promise<T> {
   }
   return res.json();
 }
+
+// The count and handle list must use the same selection as the timeline.
+export function scopeLogins(r: Report) {
+  if (r.scope !== "all") return [r.contributor || r.viewer].filter(Boolean);
+  return (
+    r.edition?.people ??
+    Array.from(
+      new Set(
+        r.events.map((e) => e.author).filter((a) => a && a !== "[unlinked]"),
+      ),
+    )
+  );
+}
+export const commitEvidence = (event: Event) =>
+  ["direct", "prCommit", "branchCommit"].includes(event.kind);

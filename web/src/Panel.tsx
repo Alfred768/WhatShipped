@@ -35,16 +35,17 @@ import {
 import { LocalMilestone, RemoveMilestone } from "./LocalMilestone";
 import { LinkDecision, PullRow, targetName, type Vote } from "./Plan";
 
+import { ReportHistory, ShareToAccount } from "./History";
 import { ReportPage } from "./ReportPage";
 type Props = {
-  rate: (useful: boolean | null) => Promise<void>;
+  rate?: (useful: boolean | null) => Promise<void>;
   view: View;
   open: (v?: View) => void;
   r: Report;
   status: Status;
   vote?: Vote;
   tell: (text: string) => void;
-  restore: (v?: number) => void;
+  restore: (period: string, v?: number) => void;
   match: (n: number, target: string) => void;
   selectRepo: (name: string, connected?: boolean) => void;
   back?: () => void;
@@ -240,6 +241,7 @@ function Share({ r, tell }: Props) {
         </a>
       </div>
       <textarea aria-label="Markdown preview" readOnly value={md} />
+      {r.branchWork && <ShareToAccount r={r} md={md} key={url} />}
     </>
   );
 }
@@ -268,6 +270,7 @@ export function Panel(props: Props) {
     connected: "Repository Connected!",
     sync: "Data & model activity",
     history: "Report history",
+    versions: "Version history",
     share: "Share report",
     guide: "Reading your report",
     addMilestone: "Add a local milestone",
@@ -288,6 +291,7 @@ export function Panel(props: Props) {
     view.kind === "events"
       ? (view.bin === undefined ? r.events : eventsInBin(r, view.bin)).filter(
           (e) =>
+            (!view.shas || (e.sha && view.shas.includes(e.sha))) &&
             (!view.eventKind || e.kind === view.eventKind) &&
             (!view.pullId ||
               (e.id === view.pullId &&
@@ -315,7 +319,14 @@ export function Panel(props: Props) {
         )}
         <DialogTitle className="drawerTitle">{title}</DialogTitle>
         <DialogDescription className="drawerDesc">
-          {view.kind === "repos" ? (
+          {view.kind === "history" ? (
+            <>
+              {r.repo} ·{" "}
+              {r.scope === "all"
+                ? "All contributors"
+                : "@" + (r.contributor || r.viewer)}
+            </>
+          ) : view.kind === "repos" ? (
             "Connect a public GitHub repository to WhatShipped."
           ) : view.kind === "connected" ? (
             <>
@@ -411,7 +422,11 @@ export function Panel(props: Props) {
                       <small>
                         {labels[e.kind]} · {clock(e.at, r.zone)} · {e.author}
                       </small>
-                      <Link href={e.url}>{e.title}</Link>
+                      <Link href={e.url}>
+                        {e.sha ? e.sha.slice(0, 8) + " · " : ""}
+                        {e.title}
+                      </Link>
+                      {e.branches && <small>{e.branches.join(" · ")}</small>}
                     </div>
                   ))}
               {!(view.name === "Open PRs" ? r.openIds : selectedEvents)
@@ -584,27 +599,13 @@ export function Panel(props: Props) {
               )}
             </>
           )}
-          {view.kind === "history" && (
-            <>
-              {status.history.map((h, i) => (
-                <button
-                  key={h.id}
-                  className="listRow"
-                  onClick={() => restore(i ? h.id : undefined)}
-                >
-                  <span>
-                    #{h.id} · {h.kind}
-                    {!i ? " · Latest" : ""}
-                    <small>{clock(h.at, r.zone)} ET</small>
-                  </span>
-                  {h.id === r.version ? (
-                    <Check size={15} />
-                  ) : (
-                    <ChevronRight size={15} />
-                  )}
-                </button>
-              ))}
-            </>
+          {(view.kind === "history" || view.kind === "versions") && (
+            <ReportHistory
+              r={r}
+              restore={restore}
+              versions={view.kind === "versions"}
+              latest={status.version}
+            />
           )}
           {view.kind === "sync" && (
             <>
@@ -669,7 +670,7 @@ export function Panel(props: Props) {
                 GitHub login {r.viewer || "(not signed in)"} for PR authorship,
                 direct commits, PR commits and reviews. Reviews and
                 contributions to other people's PRs do not count as your merges.
-                Use Contributor to search GitHub handles in the imported
+                Use Select contributor to search GitHub handles in the imported
                 snapshot. Selecting one filters public activity and keeps your
                 signed-in account and permissions unchanged.
               </p>
@@ -683,8 +684,16 @@ export function Panel(props: Props) {
                 the earliest busiest hour or day. Focus is the busiest six-hour
                 block in {r.zone}, starting at midnight. Contributors count
                 linked GitHub handles. Work distribution counts each grouped
-                mainline outcome and each other active PR once. Reviews alone
-                appear in the activity log.
+                mainline outcome, other active PR and branch-only group once.
+                Reviews alone appear in the activity log.
+              </p>
+              <h4>Follow work before merge</h4>
+              <p>
+                Active branches shows pushed commits without a PR, open PRs and
+                drafts. Commits use the time recorded by Git. Local-only changes
+                are invisible. Click Events for the activity log. Select Report
+                history for dates and View Report → Version history for older
+                evidence.
               </p>
               <h4>Check the plan</h4>
               <p>

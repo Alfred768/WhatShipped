@@ -19,7 +19,8 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import delivery, edition, store
+from . import delivery, edition, sharing, store
+from . import history as archive
 from .auth import Account, GitHubLogin
 from .model import DeepSeek
 from .reports import markdown, project
@@ -279,12 +280,14 @@ def create(start_sync=True, *, port=8787):
         version: int | None = None,
         contributor: str | None = None,
         editorial: bool = False,
+        save: bool = False,
     ):
         account = request.state.account
         w = worker(account, repo)
-        generate = request.method == "POST"
-        if generate and (
-            (scope == "all" and not editorial) or not version or not period
+        post = request.method == "POST"
+        generate = post and (editorial or not save)
+        if post and (
+            (scope == "all" and not editorial and not save) or not version or not period
         ):
             raise HTTPException(422, "Select a contributor, snapshot and period.")
         with closing(store.database(account.home)) as db:
@@ -293,8 +296,13 @@ def create(start_sync=True, *, port=8787):
                 raise HTTPException(404, "Snapshot unavailable")
             try:
                 with w.brief_lock if generate else nullcontext():
+                    frozen = archive.saved(
+                        db, repo, period, scope, contributor, version
+                    )
+                    if frozen:
+                        return dict(frozen, saved=True)
                     model = DeepSeek() if generate else None
-                    return project(
+                    view = project(
                         r,
                         period,
                         scope,
@@ -303,6 +311,9 @@ def create(start_sync=True, *, port=8787):
                         model=model,
                         editor=model if editorial else None,
                     )
+                    if post and save:
+                        archive.save(db, view)
+                    return view
             except (ValueError, OverflowError):
                 raise HTTPException(422, "This scope or date is unavailable.") from None
 
@@ -345,7 +356,83 @@ def create(start_sync=True, *, port=8787):
         version: int | None = None,
         contributor: str | None = None,
     ):
-        return markdown(report(request, repo, period, scope, version, contributor))
+        return copy_text(
+            request.state.account, repo, period, scope, version, contributor
+        )
+
+    def copy_text(account, repo, period, scope, version, contributor):
+        worker(account, repo)
+        with closing(store.database(account.home)) as db:
+            frozen = archive.saved(
+                db, repo, period, scope, contributor, version, export=True
+            )
+            if frozen:
+                return frozen
+            snapshot = store.snapshot(db, repo, version)
+            if not snapshot:
+                raise HTTPException(404, "Snapshot unavailable")
+            try:
+                return markdown(project(snapshot, period, scope, contributor, db=db))
+            except (ValueError, OverflowError):
+                raise HTTPException(422, "This scope or date is unavailable.") from None
+
+    @app.get("/api/report-history")
+    def history_list(
+        request: Request,
+        repo: str,
+        scope: Scope = "all",
+        contributor: str | None = None,
+        period: str | None = None,
+    ):
+        account = request.state.account
+        worker(account, repo)
+        if (scope == "contributor") != (contributor is not None) or contributor == "":
+            raise HTTPException(422, "Invalid contributor scope.")
+        with closing(store.database(account.home)) as db:
+            if period:
+                return archive.versions(db, repo, period, scope, contributor)
+            return archive.calendar_rows(db, repo, scope, contributor)
+
+    @app.post("/api/shared")
+    def share(
+        request: Request,
+        choice: sharing.Share,
+        repo: str,
+        period: str,
+        scope: Scope,
+        version: int,
+        contributor: str | None = None,
+    ):
+        account = request.state.account
+        if (
+            version <= 0
+            or not period
+            or choice.preview
+            != copy_text(account, repo, period, scope, version, contributor)
+        ):
+            raise HTTPException(
+                409, "Report changed. Reopen Share to check the latest preview."
+            )
+        return sharing.publish(
+            account,
+            choice,
+            repo,
+            period,
+            "@" + contributor if contributor else scope,
+            version,
+        )
+
+    @app.get("/api/shared")
+    def shared_list(request: Request):
+        return sharing.index(request.state.account)
+
+    @app.get("/api/shared/{key}", response_class=PlainTextResponse)
+    def shared_text(request: Request, key: str):
+        return sharing.read(request.state.account, key)
+
+    @app.post("/api/shared/{key}/revoke")
+    def revoke(request: Request, key: str):
+        return sharing.revoke(request.state.account, key)
 
     @app.post("/api/sync", status_code=202)
     def sync(request: Request, repo: str = default, full: bool = False):
@@ -427,10 +514,17 @@ if __name__ == "__main__":
     import uvicorn
 
     os.umask(0o077)
-    port = int(os.environ.get("WHATSHIPPED_PORT", "8787"))
-    if port == 8787 and "WHATSHIPPED_PORT" not in os.environ:
-        with socket.socket() as sock:
-            if sock.connect_ex(("127.0.0.1", port)) == 0:
-                port = 8788
+    if "WHATSHIPPED_PORT" in os.environ:
+        port = int(os.environ["WHATSHIPPED_PORT"])
+    else:
+        for port in (8787, 8788, 8789):
+            with socket.socket() as sock:
+                if sock.connect_ex(("127.0.0.1", port)) != 0:
+                    break
+        else:
+            raise SystemExit(
+                "Ports 8787–8789 are busy. Check http://127.0.0.1:8789/reports "
+                "or stop an older local server before restarting."
+            )
     print(f"WhatShipped · http://127.0.0.1:{port}/reports", flush=True)
     uvicorn.run(create(port=port), host="127.0.0.1", port=port, access_log=False)
