@@ -55,6 +55,22 @@ def participation(r):
                 at=c["at"],
             )
 
+    for c in r.get("branchCommits", []):
+        if c["sha"] in seen or c["at"] > r["asOf"]:
+            continue
+        seen.add(c["sha"])
+        yield dict(
+            day=str(local(c["at"], r["zone"])),
+            id="b" + c["sha"],
+            kind="branchCommit",
+            branches=c["branches"],
+            sha=c["sha"],
+            title=c["title"],
+            author=c["author"],
+            url=c["url"],
+            at=c["at"],
+        )
+
 
 def roster(r, commits, included):
     """Keep the same choices on quiet days. Counts follow the selected period."""
@@ -77,6 +93,7 @@ def roster(r, commits, included):
                 changes=c["merged"] + c["direct"],
                 reviews=c["review"],
                 commits=c["prCommit"],
+                branchCommits=c["branchCommit"],
                 opened=c["opened"],
             )
         )
@@ -85,7 +102,7 @@ def roster(r, commits, included):
         key=lambda x: (
             -x["changes"],
             -x["reviews"],
-            -x["commits"],
+            -(x["commits"] + x["branchCommits"]),
             -x["opened"],
             x["login"].casefold(),
         ),
@@ -113,6 +130,9 @@ def contribution_summary(subject, events):
         if ids
         else ""
     )
+    if counts["branchCommit"]:
+        line = count(counts["branchCommit"], "commit") + " on branches without a PR."
+        text = (text + " " if text else f"@{subject} contributed ") + line
     return dict(prCommits=counts["prCommit"], participatingPrs=len(ids)), text
 
 
@@ -197,6 +217,19 @@ def project(
     ]
     activity.sort(key=lambda e: e["at"], reverse=True)
     events = [e for e in activity if included(e["at"])]
+    # A commit may predate its first PR. Keep the contribution on that
+    # earlier day without moving the later PR opening back in time.
+    future_pulls = {p["id"]: p for p in r["prs"] if day(p["created"]) > cutoff}
+    events = [
+        dict(
+            e,
+            branches=[future_pulls[e["id"]]["branch"]],
+            title=e["title"].removeprefix("#" + e["id"][1:] + " · "),
+        )
+        if e["kind"] == "prCommit" and e["id"] in future_pulls
+        else e
+        for e in events
+    ]
     changes = work(events)
     # PR openings and commit objects are separate import records. Never add
     # the corresponding merge event again when counting mainline outcomes.
@@ -365,7 +398,30 @@ def project(
                 other=sum(counts.values()) - counts["merged"] - counts["direct"],
             )
         )
+    pending_heads = {p["id"]: p for p in prs if p["state"] in ("draft", "open")}
+    in_flight = {}
+    for e in events:
+        p = pending_heads.get(e["id"])
+        if e.get("branches"):
+            branches = e["branches"]
+        elif p and e["kind"] in ("opened", "prCommit"):
+            branches = [p["branch"]]
+        else:
+            continue
+        key = (tuple(branches), p["id"] if p else None)
+        row = in_flight.setdefault(
+            key,
+            dict(
+                branches=branches,
+                pr=p["id"] if p else None,
+                state=p["state"] if p else "No PR",
+                shas=[],
+            ),
+        )
+        if e.get("sha"):
+            row["shas"].append(e["sha"])
     view = dict(
+        branchWork=list(in_flight.values()),
         repo=r["repo"],
         branch=r["branch"],
         viewer=r["viewer"],
@@ -412,6 +468,8 @@ def project(
             model=r["model"],
             updated=r["updated"],
             branches=r["branches"],
+            branchCoverage="branchCommits" in r,
+            branchGaps=r.get("branchGaps", []),
             totalPrs=len(r["prs"]),
             commits=len(r["mainline"]),
         ),
@@ -532,6 +590,22 @@ def markdown(view):
                 facts.append(label)
             facts.extend(goals[m] for m in row["milestones"])
             lines.append("  - " + " · ".join(facts))
+    if view.get("branchWork"):
+        lines.extend(["", "## Active branches", ""])
+        for b in view["branchWork"]:
+            names = ", ".join(plain(name) for name in b["branches"])
+            pr = " · #" + b["pr"][1:] if b["pr"] else ""
+            lines.append(
+                f"- {names}{pr} · {b['state']} · {count(len(b['shas']), 'commit')} in this period"
+            )
+    if view["sync"].get("branchGaps"):
+        lines.extend(
+            [
+                "",
+                "Incomplete branch coverage · "
+                + ", ".join(plain(n) for n in view["sync"]["branchGaps"]),
+            ]
+        )
     if participation_by_pr:
         lines.extend(["", "## Contributions by PR", "", plain(view["activitySummary"])])
         pulls = {p["id"]: p for p in view["prs"]}
@@ -582,7 +656,7 @@ def markdown(view):
     other = [
         e
         for e in view["events"]
-        if e["kind"] not in ("merged", "direct")
+        if e["kind"] not in ("merged", "direct", "branchCommit")
         and not (participation_by_pr and e["kind"] in ("prCommit", "review"))
     ]
     if other:

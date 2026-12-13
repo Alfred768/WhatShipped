@@ -1119,3 +1119,102 @@ def test_equal_shares_have_the_same_precision():
     items = [{"category": name} for name in ["Docs", "Tests", "Fix"] + ["Feature"] * 5]
     rows = reports.edition.distribution(items)
     assert [row["percent"] for row in rows] == [62.5, 12.5, 12.5, 12.5]
+
+
+def test_remote_branches_count_unique_shas_and_follow_the_pr_lifecycle(source):
+    fake, db = source
+    original = fake.pages
+    phase = "branch"
+    reads = []
+    work = dict(
+        sha="new",
+        author={"login": "helper"},
+        parents=[{"sha": "3"}],
+        html_url="https://example.com/commit/new",
+        commit={"message": "Build an activity chart", "committer": {"date": END}},
+    )
+
+    def pages(route, **kw):
+        if route == "/branches":
+            return original(route, **kw) + [
+                dict(name=name, commit={"sha": "new"})
+                for name in ("feature/chart", "dev/chart")
+            ]
+        if route == "/commits" and kw.get("sha") == "new":
+            reads.append(kw["sha"])
+            return [work, *original(route, **kw)]
+        if route == "/pulls/6/commits" and phase != "branch":
+            return [work]
+        if route == "/pulls" and phase == "merged":
+            rows = original(route, **kw)
+            if kw["state"] == "open":
+                return []
+            for row in rows:
+                if row["number"] == 6:
+                    row.update(
+                        state="closed",
+                        draft=False,
+                        merged_at=END,
+                        closed_at=END,
+                        merge_commit_sha="merge6",
+                    )
+            return rows
+        return original(route, **kw)
+
+    fake.pages = pages
+    first = delivery.sync(db, model=Model())
+    assert len(first["branchCommits"]) == 1
+    v = reports.project(first, scope="contributor", contributor="helper")
+    assert v["stats"]["merged"] == v["stats"]["changes"] == 0
+    assert v["edition"]["commits"] == 1 and v["edition"]["prs"] == 0
+    assert v["branchWork"] == [
+        dict(
+            branches=["dev/chart", "feature/chart"],
+            pr=None,
+            state="No PR",
+            shas=["new"],
+        )
+    ]
+    assert v["edition"]["items"][0]["section"] == "progress"
+    assert v["edition"]["items"][0]["commitAuthors"] == ["helper"]
+    assert "Build an activity chart" in reports.markdown(v)
+    assert "https://example.com/commit/new" in reports.markdown(v)
+    assert v["series"][4]["other"] == 1
+    phase = "draft"
+    draft = delivery.sync(db, model=Model())
+    assert not draft["branchCommits"]
+    v = reports.project(draft, scope="contributor", contributor="helper")
+    assert v["branchWork"][0]["pr"] == "p6" and v["edition"]["commits"] == 1
+    phase = "merged"
+    merged = delivery.sync(db, model=Model())
+    v = reports.project(merged, scope="contributor", contributor="helper")
+    assert (
+        v["edition"]["commits"] == 1
+        and not v["branchWork"]
+        and not v["stats"]["merged"]
+    )
+    assert reads == ["new"]
+    assert (
+        store.snapshot(db, NAME, first["version"])["branchCommits"]
+        == first["branchCommits"]
+    )
+
+
+def test_partial_branch_coverage_is_disclosed(source):
+    fake, db = source
+    original = fake.pages
+
+    def pages(route, **kw):
+        if route == "/branches":
+            return original(route, **kw) + [
+                dict(name="dev/missing", commit={"sha": "lost"})
+            ]
+        if route == "/commits" and kw.get("sha") == "lost":
+            raise RuntimeError("Branch disappeared")
+        return original(route, **kw)
+
+    fake.pages = pages
+    report = reports.project(delivery.sync(db, model=Model()))
+    assert report["sync"]["branchGaps"] == ["dev/missing"]
+    assert report["stats"]["merged"] == 2
+    assert "Incomplete branch coverage" in reports.markdown(report)
