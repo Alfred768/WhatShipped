@@ -32,10 +32,69 @@ Follow one commit from a push to a report. Ask two questions at each step. Did t
 | Reuse valid responses | [model.py](../whatshipped/model.py) · `DeepSeek.infer` | Cache by model name, prompt and input. A changed issue list can invalidate a batch even when the code did not change. |
 | Record the sync | [store.py](../whatshipped/store.py) · `publish` | Apply local review decisions and append a SQLite snapshot. A legacy sync cannot replace a newer snapshot that includes branch coverage. |
 | Attribute work | [reports.py](../whatshipped/reports.py) · `participation`, `project` | Filter by period and contributor. The commit author gets credit for the commit even when someone else opened the PR. The PR author retains merge credit. |
-| Prepare a report | [contributions.py](../whatshipped/contributions.py) · `technical_brief` and [edition.py](../whatshipped/edition.py) · `build` | A report GET can return source records immediately. A POST can generate missing summaries. DeepSeek receives up to 16 work items per report batch. The server computes the timeline and counts. |
+| Select evidence | [evidence.py](../whatshipped/evidence.py) · `catalog` | Bind dated actions, linked issues, public criteria and exact revisions to the selected item. |
+| Investigate a report | [report_agent.py](../whatshipped/report_agent.py) · `compose`, `investigate`, `checked` | Load one role and two shared instructions. Run only on a generation POST with missing work. Validate the draft before caching. |
 | Revisit a report | [history.py](../whatshipped/history.py) · `save`, `calendar_rows`, `versions` | Save completed reports and Markdown together. Group dates by report type and collapse consecutive identical results within the selected period and scope. |
 
 The collector scans the current week and four preceding calendar weeks, plus open items. This bounds the work for small projects. It still reads lists and refreshes open PR details. A new report can reuse cached summaries without making a new model request.
+
+## How the report agent investigates a question
+
+The browser sends a repository, snapshot version, period, contributor scope and audience. FastAPI resolves the account from the session and checks repository membership. The user can request an engineering manager's writing style without obtaining any additional privileges. **All contributors** initially selects an engineering manager. **My work** and a selected login initially select an engineer.
+
+```mermaid
+flowchart TD
+  G["GitHub APIs"] --> W["Sync worker"]
+  W --> S[("Account SQLite database")]
+  B["Reports in React"] --> F["FastAPI session and scope"]
+  S --> F
+  F --> C{"Saved or cached?"}
+  C -->|Yes| R["Report and Markdown"]
+  C -->|Generation POST| A["Pydantic AI and DeepSeek"]
+  F --> E["Scoped evidence catalog"]
+  A -->|Read selected items| E
+  E -->|Records and source IDs| A
+  A --> V{"Valid findings?"}
+  V -->|Yes| S
+  V -->|Yes| R
+  V -->|No| X["Source view with warning"]
+  B -->|Correction| H["Hold or restore one finding"]
+  H --> S
+```
+
+### What runs when
+
+1. **On sync**, [the collector](../whatshipped/collector.py) reads changed PRs, branches, issues, milestones and the repository plan. [Supplementary feeds](../whatshipped/context.py) add conversation comments, inline reviews, selected issue events, workflow runs and production deployment status. The mainline brief still groups changes and proposes links before the report is requested. This is separate from writing the report for its reader.
+2. **On read**, [the server](../whatshipped/server.py) loads a frozen copy or projects the requested snapshot. GET and export never run the model. The server calculates the coverage window, authorship, activity bins, merge credit, accepted milestone membership and source URLs. The model cannot change any of them.
+3. **On a cache miss**, the dashboard submits `POST /api/report` with `editorial=true` and `save=true`. [The catalog](../whatshipped/evidence.py) supplies only selected items to the agent. A run starts with IDs, stages, available sections and the project objective. It has no GitHub token, filesystem tool, shell, arbitrary search endpoint or database query tool. Repository text is untrusted data. The runtime reads only the application's allowlisted instruction files.
+4. **On return**, the agent produces a typed overview, findings, categories, closing and reference lists. A validator rejects missing or duplicate items, unseen sources, sources belonging to another detail and specified unsupported status claims. A supplementary citation carries the same item's primary action links only when the tool already returned those actions. The server builds every link from the snapshot. Readers can still challenge a plausible but incorrect interpretation.
+5. **On repeat**, a cache key covers the protocol, loaded instructions, snapshot model, selection, coverage, selected evidence and exclusions. Identical records can survive a new sync. A reader change, different evidence or edited instructions invalidate the matching analysis. A frozen copy retains its original wording. A different selection cannot reuse that copy.
+
+| Tool | Evidence | Limit on the claim |
+| --- | --- | --- |
+| `read_activity` | Dated primary actions, PR excerpts and related commits or reviews | Credit a review separately from implementation. |
+| `read_tickets` | Linked issue intent and visible state | A closed ticket may have been cancelled or superseded. |
+| `read_discussion` | In-period comments, reviews and issue history | A proposed cause remains a hypothesis. |
+| `read_plan` | Accepted public criteria common to a group | Local drafts stay private. Suggestions await confirmation. |
+| `read_delivery` | Workflow and production observations for the exact integrated SHA in the period | The host displays observed status. A merge alone establishes no production rollout. |
+
+### One ticket, three readings
+
+Consider a hypothetical ticket about an **under $50** filter. The change touches a query, a reviewer asks about pagination, and a separate issue mentions currencies. The available evidence includes no deployment. The table illustrates how the [reader instructions](../skills) change the questions asked of that evidence.
+
+| Selection | A defensible update |
+| --- | --- |
+| Engineer, reviewer only | “Reviewed how the price limit applies to later pages.” |
+| Engineering manager, whole repository | “The query change addresses the price limit. Pagination still needs confirmation. Rollout remains unconfirmed.” |
+| Product manager, whole repository | “The change targets listings above the chosen limit. The exact $50 boundary and currency follow-up still need acceptance evidence.” |
+
+### Budget and failure behavior
+
+A sync requests one page of at most 100 rows per supplemental feed and checks the latest status of up to three recent production deployments. A full page indicates limited coverage. A failed feed is marked unavailable. Earlier snapshots may contain no supplementary records. The source is GitHub. Jira, GitHub Projects boards and arbitrary document search are outside this implementation.
+
+The agent can request 16 work items per batch and up to four batches. Each batch allows seven model requests, twelve successful tool calls, a 60,000-token usage limit, two output retries and a 75-second timeout. Long source excerpts and action lists are bounded. For several batches the report takes the first overview and last closing as highlights and preserves every validated detail. A failed batch or excess work leaves the source view with a warning. Narrow the period or contributor to retry. Counts still use the scoped event set.
+
+The [agent tests](../tests/test_report_agent.py) use Pydantic AI's FunctionModel to execute the actual tool and output-validation loop without network access. To inspect a live run, select an active week, open the **DeepSeek** badge, inspect the tool names and follow the linked sources. A repeated read should reuse the saved result. The provider can choose a different sequence of tools on a fresh run.
 
 ## Why three PRs can support one outcome
 
@@ -52,6 +111,10 @@ Consider a suggestion that links notification deduplication to a data-import mil
 1. [`POST /api/review`](../whatshipped/server.py) sends the snapshot version, link key, decision and optional reason. A stale version returns HTTP 409.
 2. [`review` and `publish`](../whatshipped/store.py) record the decision and publish a new snapshot in one transaction. The key includes the repository, PR revision, target and relevant metadata.
 3. The report recalculates membership. A later sync reuses the decision for a matching key. A changed revision can require a fresh review. Undo is available. The correction stays local and leaves model weights and GitHub records untouched.
+
+### Correcting a report finding
+
+**Flag this finding** posts a reason to `/api/report/correction`. The server checks the current version and a fingerprint of the dated evidence. It records the decision and publishes a new snapshot in one transaction. The dashboard then requests a report that excludes this finding. The note stays in the account database. The activity, original copy and other readers' reports remain available. A stale correction returns HTTP 409. **Undo** allows the item back into a new report. Reassigning authors or moving dates requires separate evidence. A usefulness vote has no effect on the underlying facts.
 
 ## How feedback became a change
 

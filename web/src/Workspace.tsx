@@ -26,6 +26,8 @@ import {
   dailyPeriod,
   plus,
   type Report,
+  type Audience,
+  audiences,
   type Status,
   type View,
 } from "./data";
@@ -221,6 +223,8 @@ export function Workspace({
 }
 
 type ControlsProps = {
+  audience: Audience;
+  chooseAudience: (a: Audience) => void;
   r: Report;
   scope: string;
   setScope: (s: string) => void;
@@ -230,6 +234,8 @@ type ControlsProps = {
   setPeriod: (s: string) => void;
 };
 export function Controls({
+  audience,
+  chooseAudience,
   r,
   scope,
   setScope,
@@ -345,6 +351,24 @@ export function Controls({
             {r.contributors && <ContributorFilter r={r} select={setScope} />}
           </div>
         </div>
+        {!plan && status.reportAgent && (
+          <label
+            className="wsAudience"
+            title="Changes the report focus only. Access and attribution stay the same."
+          >
+            Write for
+            <select
+              value={audience}
+              onChange={(e) => chooseAudience(e.target.value as Audience)}
+            >
+              {Object.entries(audiences).map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="wsRoster" role="status">
           {members.map((login) => (
             <button
@@ -367,12 +391,16 @@ export function Controls({
           )}
         </div>
       </section>
-      {!r.branchWork && (
+      {!status.reportAgent && (
         <div className="warn" role="status">
-          This older server lacks branch and version history.{" "}
-          <a className="plainLink" href="http://127.0.0.1:8789/reports">
-            Open updated WhatShipped ↗
-          </a>
+          This server predates the report agent. Open the address printed by the
+          latest WhatShipped launcher.
+        </div>
+      )}
+      {status.reportAgent && !r.edition?.agent && (
+        <div className="warn" role="status">
+          This copy predates the report agent. Select a more recent snapshot or
+          sync to investigate the same period.
         </div>
       )}
     </div>

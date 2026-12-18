@@ -19,7 +19,8 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import delivery, edition, sharing, store
+from . import delivery, edition, sharing, store, evidence
+from .evidence import Audience
 from . import history as archive
 from .auth import Account, GitHubLogin
 from .model import DeepSeek
@@ -49,6 +50,12 @@ class Match(BaseModel):
 
 class ReportFeedback(BaseModel):
     useful: bool | None
+
+
+class Correction(BaseModel):
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    reason: Literal["attribution", "period", "unsupported", "undo"]
+    note: str = Field(default="", max_length=280)
 
 
 class SnapshotVersion(BaseModel):
@@ -266,6 +273,7 @@ def create(start_sync=True, *, port=8787):
             busy=w.guard.locked(),
             history=history,
             configured=bool(DeepSeek().key),
+            reportAgent=True,
             interval=INTERVAL,
             version=history[0]["id"] if history else 0,
         )
@@ -279,6 +287,7 @@ def create(start_sync=True, *, port=8787):
         scope: Scope = "all",
         version: int | None = None,
         contributor: str | None = None,
+        audience: Audience | None = None,
         editorial: bool = False,
         save: bool = False,
     ):
@@ -297,7 +306,7 @@ def create(start_sync=True, *, port=8787):
             try:
                 with w.brief_lock if generate else nullcontext():
                     frozen = archive.saved(
-                        db, repo, period, scope, contributor, version
+                        db, repo, period, scope, contributor, version, audience=audience
                     )
                     if frozen:
                         return dict(frozen, saved=True)
@@ -308,8 +317,9 @@ def create(start_sync=True, *, port=8787):
                         scope,
                         contributor,
                         db=db,
-                        model=model,
+                        model=None if editorial else model,
                         editor=model if editorial else None,
+                        audience=audience,
                     )
                     if post and save:
                         archive.save(db, view)
@@ -326,6 +336,7 @@ def create(start_sync=True, *, port=8787):
         period: str,
         scope: Scope,
         contributor: str | None = None,
+        audience: Audience | None = None,
     ):
         account = request.state.account
         worker(account, repo)
@@ -339,13 +350,52 @@ def create(start_sync=True, *, port=8787):
                 project(snapshot, period, scope, contributor, db=db)
             except (ValueError, OverflowError):
                 raise HTTPException(422, "This scope or date is unavailable.") from None
-            key = edition.feedback_key(repo, period, scope, contributor, version)
+            key = edition.feedback_key(
+                repo, period, scope, contributor, version, audience
+            )
             with db:
                 if decision.useful is None:
                     db.execute("DELETE FROM metadata WHERE k=?", (key,))
                 else:
                     store.put(db, key, decision.useful)
         return {"useful": decision.useful}
+
+    @app.post("/api/report/correction")
+    def correct(
+        request: Request,
+        change: Correction,
+        repo: str,
+        version: int,
+        period: str,
+        scope: Scope,
+        contributor: str | None = None,
+        audience: Audience | None = None,
+    ):
+        account = request.state.account
+        w = worker(account, repo)
+        with w.brief_lock, closing(store.database(account.home)) as db:
+            snapshot = store.snapshot(db, repo, version)
+            if not snapshot:
+                raise HTTPException(404, "Snapshot unavailable")
+            try:
+                view = project(
+                    snapshot, period, scope, contributor, db=db, audience=audience
+                )
+            except (ValueError, OverflowError):
+                raise HTTPException(422, "Invalid report scope.") from None
+            if not any(
+                i["fingerprint"] == change.fingerprint for i in view["edition"]["items"]
+            ):
+                raise HTTPException(422, "Choose an item in this report.")
+            try:
+                new = store.correct(
+                    db, view, change.fingerprint, change.reason, clean(change.note, 280)
+                )
+            except LookupError:
+                raise HTTPException(
+                    409, "Report changed. Reopen the latest version."
+                ) from None
+            return {"version": new}
 
     @app.get("/api/export", response_class=PlainTextResponse)
     def export(
@@ -355,16 +405,24 @@ def create(start_sync=True, *, port=8787):
         scope: Scope = "all",
         version: int | None = None,
         contributor: str | None = None,
+        audience: Audience | None = None,
     ):
         return copy_text(
-            request.state.account, repo, period, scope, version, contributor
+            request.state.account, repo, period, scope, version, contributor, audience
         )
 
-    def copy_text(account, repo, period, scope, version, contributor):
+    def copy_text(account, repo, period, scope, version, contributor, audience=None):
         worker(account, repo)
         with closing(store.database(account.home)) as db:
             frozen = archive.saved(
-                db, repo, period, scope, contributor, version, export=True
+                db,
+                repo,
+                period,
+                scope,
+                contributor,
+                version,
+                export=True,
+                audience=audience,
             )
             if frozen:
                 return frozen
@@ -372,7 +430,11 @@ def create(start_sync=True, *, port=8787):
             if not snapshot:
                 raise HTTPException(404, "Snapshot unavailable")
             try:
-                return markdown(project(snapshot, period, scope, contributor, db=db))
+                return markdown(
+                    project(
+                        snapshot, period, scope, contributor, db=db, audience=audience
+                    )
+                )
             except (ValueError, OverflowError):
                 raise HTTPException(422, "This scope or date is unavailable.") from None
 
@@ -382,6 +444,7 @@ def create(start_sync=True, *, port=8787):
         repo: str,
         scope: Scope = "all",
         contributor: str | None = None,
+        audience: Audience | None = None,
         period: str | None = None,
     ):
         account = request.state.account
@@ -390,8 +453,8 @@ def create(start_sync=True, *, port=8787):
             raise HTTPException(422, "Invalid contributor scope.")
         with closing(store.database(account.home)) as db:
             if period:
-                return archive.versions(db, repo, period, scope, contributor)
-            return archive.calendar_rows(db, repo, scope, contributor)
+                return archive.versions(db, repo, period, scope, contributor, audience)
+            return archive.calendar_rows(db, repo, scope, contributor, audience)
 
     @app.post("/api/shared")
     def share(
@@ -402,13 +465,14 @@ def create(start_sync=True, *, port=8787):
         scope: Scope,
         version: int,
         contributor: str | None = None,
+        audience: Audience | None = None,
     ):
         account = request.state.account
         if (
             version <= 0
             or not period
             or choice.preview
-            != copy_text(account, repo, period, scope, version, contributor)
+            != copy_text(account, repo, period, scope, version, contributor, audience)
         ):
             raise HTTPException(
                 409, "Report changed. Reopen Share to check the latest preview."
@@ -418,7 +482,12 @@ def create(start_sync=True, *, port=8787):
             choice,
             repo,
             period,
-            "@" + contributor if contributor else scope,
+            ("@" + contributor if contributor else scope)
+            + (
+                ""
+                if evidence.role(scope, audience) == evidence.role(scope)
+                else " · " + evidence.ROLES[audience]
+            ),
             version,
         )
 

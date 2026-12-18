@@ -6,6 +6,7 @@ import sqlite3
 from pathlib import Path
 
 from .source import clean, digest, utc
+from . import evidence
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -137,6 +138,7 @@ def publish(db, report, kind):
     # Read inside the publication transaction. A concurrent sync must keep
     # local decisions but never send private plan text to the summarizer.
     report["localMilestones"] = get(db, "milestones/" + repo) or []
+    report["corrections"] = get(db, "corrections/" + repo) or {}
     goals = {
         m["id"]: m for m in report["goal"]["milestones"] + report["localMilestones"]
     }
@@ -190,6 +192,38 @@ def publish(db, report, kind):
         "INSERT INTO snapshots(repo,at,kind,payload) VALUES(?,?,?,?)",
         (repo, utc(), kind, json.dumps(report)),
     ).lastrowid
+
+
+def correct(db, view, fingerprint, reason, note):
+    """Hold a claim for one selection. Original source dates and credits are immutable."""
+    repo = view["repo"]
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        report = snapshot(db, repo)
+        if not report or report["version"] != view["version"]:
+            raise LookupError
+        key = "corrections/" + repo
+        decisions = get(db, key) or {}
+        selected = decisions.setdefault(evidence.selection(view), {})
+        if reason == "undo":
+            if not selected.pop(fingerprint, None):
+                raise LookupError
+        else:
+            selected[fingerprint] = reason
+        # Free text stays local, outside the model prompt and the exported copy.
+        put(db, key, decisions)
+        put(
+            db,
+            f"correction-log/{view['version']}",
+            dict(
+                fingerprint=fingerprint,
+                reason=reason,
+                note=note,
+                at=utc(),
+                selection=evidence.selection(view),
+            ),
+        )
+        return publish(db, report, "Report correction · " + reason)
 
 
 def match(db, repo, version, number, target):

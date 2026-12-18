@@ -4,6 +4,8 @@ WhatShipped runs its own FastAPI service and React dashboard. It has no runtime 
 
 ## Reporting
 
+[Pydantic AI](https://github.com/pydantic/pydantic-ai) provides the agent runtime, structured output, validation retries and usage limits through the MIT-licensed `pydantic-ai-slim[openai]` dependency. DeepSeek is the configured model provider. The [instructions](skills), [evidence selection](whatshipped/evidence.py), tools and claim checks are application code.
+
 - [gitreflect weekly instructions at 0af14f8](https://github.com/jingyanjiang/gitreflect/blob/0af14f8c239b6879f18ddeeb3dd123731068e475/weekly-report.md#L79-L140) · [MIT license](whatshipped/upstream/gitreflect.LICENSE). The [excerpt](whatshipped/upstream/gitreflect-weekly.md) is read by [periods.py](whatshipped/periods.py). The report prompt includes selected guidance on outcomes, fix sequences, rationale and brevity.
 - [gitday daily prompt at bc0a4c6](https://github.com/rudrodip/gitday/blob/bc0a4c6034dc1b597737b8b77c3bc79a25958197/src/index.ts#L523-L537) · [MIT license](whatshipped/upstream/gitday.LICENSE). A [short prompt excerpt](whatshipped/upstream/gitday-daily.md) guides the daily summary. [delivery.py](whatshipped/delivery.py) sets the response schema and checks input IDs. Neither upstream CLI runs. No Agentics service runs.
 

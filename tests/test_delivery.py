@@ -12,6 +12,8 @@ from whatshipped import collector, contributions, delivery, reports, server, sto
 from whatshipped.auth import Account
 from whatshipped.repository import identify, repo_name
 
+from .agent_fixture import ResearchModel
+
 URL = "http://127.0.0.1:8787"
 HEADERS = {"Origin": URL, "X-WhatShipped": "1"}
 NAME = store.settings()["project"]
@@ -41,6 +43,14 @@ class GitHub:
             return {"login": "alice"}
         if route.startswith("/contents/"):
             raise RuntimeError("GitHub HTTP 404")
+        if route in (
+            "/issues/comments",
+            "/pulls/comments",
+            "/issues/events",
+            "/actions/runs",
+            "/deployments",
+        ):
+            return {"workflow_runs": []} if route == "/actions/runs" else []
         raise AssertionError(route)
 
     def pages(self, route, **kw):
@@ -966,27 +976,8 @@ def test_report_activity_timeline_is_local_and_counts_commits_once(source):
 
 
 def test_deepseek_edition_is_cached_and_shared_with_export(client, monkeypatch):
-    class Editor(Model):
-        def infer(self, db, prompt, source, validate):
-            self.calls += 1
-            assert len(source["items"]) == 4
-            return validate(
-                dict(
-                    overview="Adds a report and a fix.",
-                    closing="One draft remains open.",
-                    items=[
-                        dict(
-                            id=e["id"],
-                            category="Fix" if e["title"] == "Change 2" else "Feature",
-                            detail="Scopes data to each verified account.",
-                        )
-                        for e in source["items"]
-                    ],
-                )
-            )
-
-    model = Editor()
-    monkeypatch.setattr(server, "DeepSeek", lambda: model)
+    model = ResearchModel()
+    monkeypatch.setattr(server, "DeepSeek", lambda: model.model)
     before = client.get("/api/report").json()
     assert before["edition"]["pending"] and not before["edition"]["ai"]
     args = dict(
@@ -1021,7 +1012,8 @@ def test_deepseek_edition_is_cached_and_shared_with_export(client, monkeypatch):
         "25%",
     ]:
         assert token in md
-    assert model.calls == 1
+    assert model.calls == 2
+    assert len(model.runs[0][0]["items"]) == 4
 
 
 def test_report_rating_is_private_scoped_reversible_and_pinned(client):
@@ -1094,22 +1086,15 @@ def test_report_rejects_unknown_or_missing_items_and_unsupported_claims():
 def test_invalid_editor_keeps_github_evidence_and_never_labels_fallback_ai(
     client, monkeypatch
 ):
-    class BrokenEditor(Model):
-        def infer(self, db, prompt, source, validate):
-            self.calls += 1
-            return validate(
-                {"overview": "Deployed!", "closing": "All set.", "items": []}
-            )
-
-    editor = BrokenEditor()
-    monkeypatch.setattr(server, "DeepSeek", lambda: editor)
+    editor = ResearchModel(broken=True)
+    monkeypatch.setattr(server, "DeepSeek", lambda: editor.model)
     before = client.get("/api/report").json()
     row = client.post(
         "/api/report",
         params=dict(version=before["version"], period=before["period"], editorial=True),
         headers=HEADERS,
     ).json()
-    assert editor.calls == 2
+    assert editor.calls == 4
     assert row["alerts"] and not row["edition"]["ai"]
     assert row["edition"]["items"] == before["edition"]["items"]
     assert row["edition"]["overview"] == before["edition"]["overview"]

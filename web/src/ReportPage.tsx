@@ -31,6 +31,9 @@ import {
   params,
   refLabel,
   reportSummary,
+  audiences,
+  type Correction,
+  type Citation,
   type Edition,
   type Report,
   type Story,
@@ -45,6 +48,11 @@ type Props = {
   r: Report;
   open: Open;
   rate?: (rating: boolean | null) => Promise<void>;
+  correct?: (
+    fingerprint: string,
+    reason: Correction,
+    note: string,
+  ) => Promise<void>;
   full?: boolean;
   close?: () => void;
   selectDay?: (day: string) => void;
@@ -136,7 +144,110 @@ function Timeline({
   );
 }
 
-function StoryRow({ r, item, open }: { r: Report; item: Story; open: Open }) {
+function Sources({ links }: { links?: Citation[] }) {
+  const [expanded, expand] = useState(false);
+  if (!links?.length) return null;
+  const unique = links.filter(
+    (link, i) => links.findIndex((row) => row.url === link.url) === i,
+  );
+  return (
+    <div className="rdLinks" aria-label="Supporting evidence">
+      {(expanded ? unique : unique.slice(0, 2)).map(({ ref, label, url }) => (
+        <a key={ref + url} href={url} target="_blank" rel="noreferrer">
+          {label} <ArrowUpRight size={12} />
+        </a>
+      ))}
+      {unique.length > 2 && (
+        <button
+          className="plainLink"
+          aria-expanded={expanded}
+          onClick={() => expand(!expanded)}
+        >
+          {expanded ? "Show fewer" : "+" + count(unique.length - 2, "source")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+const reasons = {
+  attribution: "Wrong contributor",
+  period: "Wrong reporting period",
+  unsupported: "Not supported by the source",
+};
+function CorrectionForm({
+  item,
+  correct,
+}: {
+  item: Story;
+  correct?: Props["correct"];
+}) {
+  const [reason, setReason] = useState<Correction>("attribution");
+  const [note, setNote] = useState("");
+  if (!item.fingerprint) return null;
+  if (item.dispute && item.dispute !== "undo")
+    return (
+      <p className="rdHeld">
+        {reasons[item.dispute]} · Excluded from the summary.{" "}
+        {correct && (
+          <button
+            className="plainLink"
+            onClick={() => correct(item.fingerprint!, "undo", "")}
+          >
+            Undo
+          </button>
+        )}
+      </p>
+    );
+  if (!correct) return null;
+  return (
+    <details className="rdCorrect">
+      <summary>Flag this finding</summary>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          correct(item.fingerprint!, reason, note);
+        }}
+      >
+        <select
+          aria-label="Reason"
+          value={reason}
+          onChange={(e) => setReason(e.target.value as Correction)}
+        >
+          {Object.entries(reasons).map(([id, name]) => (
+            <option value={id} key={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <input
+          aria-label="Private correction note"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          maxLength={280}
+          placeholder="Private note (optional)"
+        />
+        <button className="action">Exclude &amp; rebuild</button>
+        <small>
+          Keeps GitHub records and counts. A new version excludes this finding
+          from the summary. Notes stay local.
+        </small>
+      </form>
+    </details>
+  );
+}
+
+function StoryRow({
+  r,
+  item,
+  open,
+  correct,
+}: {
+  r: Report;
+  item: Story;
+  open: Open;
+  correct?: Props["correct"];
+}) {
   const evidence = r.events.filter(
     (e) => item.ids.includes(e.id) && commitEvidence(e),
   );
@@ -157,6 +268,22 @@ function StoryRow({ r, item, open }: { r: Report; item: Story; open: Open }) {
       <div className="rdCopy">
         <h4>{item.title}</h4>
         {item.detail && item.detail !== item.title && <p>{item.detail}</p>}
+        <Sources links={item.citations} />
+        {!!item.checks?.length && (
+          <div className="rdLinks">
+            {item.checks.map((c) => (
+              <a
+                key={c.url}
+                href={c.url}
+                target="_blank"
+                rel="noreferrer"
+                title={clock(c.at, r.zone)}
+              >
+                {c.label} <ArrowUpRight size={12} />
+              </a>
+            ))}
+          </div>
+        )}
         <div className="rdFacts">
           {commitAuthors.length > 0 && <span>Commits by</span>}
           {commitAuthors.map((login) => (
@@ -172,7 +299,10 @@ function StoryRow({ r, item, open }: { r: Report; item: Story; open: Open }) {
           {item.sources
             .filter((ref) => !ref.id.startsWith("b"))
             .map((ref) => {
-              const pull = r.prs.find((p) => p.id === ref.id);
+              const pull =
+                ref.state === "review only"
+                  ? undefined
+                  : r.prs.find((p) => p.id === ref.id);
               const openedBy = ref.openedBy ?? pull?.author;
               const caption = (
                 <>
@@ -210,6 +340,7 @@ function StoryRow({ r, item, open }: { r: Report; item: Story; open: Open }) {
             </button>
           ))}
         </div>
+        <CorrectionForm item={item} correct={correct} />
         {evidence.length > 0 && (
           <details className="rdCites">
             <summary>{count(evidence.length, "commit")} in this period</summary>
@@ -299,7 +430,17 @@ const icons: Record<string, typeof Plus> = {
   maintenance: Wrench,
   participation: GitCommitHorizontal,
 };
-function Stories({ r, d, open }: { r: Report; d: Edition; open: Open }) {
+function Stories({
+  r,
+  d,
+  open,
+  correct,
+}: {
+  r: Report;
+  d: Edition;
+  open: Open;
+  correct?: Props["correct"];
+}) {
   const [category, setCategory] = useState("");
   const active = d.distribution.some((row) => row.name === category)
     ? category
@@ -354,7 +495,7 @@ function Stories({ r, d, open }: { r: Report; d: Edition; open: Open }) {
               </div>
               <ol>
                 {rows.map((item) => (
-                  <StoryRow key={item.number} {...{ r, item, open }} />
+                  <StoryRow key={item.number} {...{ r, item, open, correct }} />
                 ))}
               </ol>
             </section>
@@ -450,6 +591,7 @@ export function ReportPage({
   selectDay,
   showPlan,
   rate,
+  correct,
   full,
   close,
 }: Props) {
@@ -459,13 +601,6 @@ export function ReportPage({
       <div className="box rdGroup">
         <h3>Update the WhatShipped server to view the new report</h3>
         <p>{reportSummary(r)}</p>
-        {["8787", "8788"].includes(location.port) && (
-          <p>
-            <a className="plainLink" href="http://127.0.0.1:8789/reports">
-              Open the updated server on port 8789 ↗
-            </a>
-          </p>
-        )}
         <button
           className="plainLink"
           onClick={() => open({ kind: "events", name: "Activity log" })}
@@ -532,17 +667,27 @@ export function ReportPage({
         </h2>
         <div className="rdByline">
           {r.span} · {who ? r.repo : "All contributors"}
+          {r.audience && " · " + audiences[r.audience]}
         </div>
         <p aria-live="polite" className="rdLead">
           {d.overview}
         </p>
+        <Sources links={d.overviewCitations} />
+        {!!d.agent?.excluded && (
+          <div className="rdHeld">
+            {count(d.agent.excluded, "flagged finding")} excluded from the
+            summary. Activity totals are unchanged.
+          </div>
+        )}
         <div className="rdMeta">
           <button onClick={() => open({ kind: "sync" })}>
             {(d.ai || r.needsBrief) && <Sparkles size={14} />}
             {r.needsBrief
               ? "Writing the summary…"
               : d.ai
-                ? "DeepSeek summary"
+                ? d.agent
+                  ? "DeepSeek · " + count(d.agent.trace.length, "tool call")
+                  : "DeepSeek summary"
                 : "Activity summary"}
             <ChevronRight size={13} />
           </button>
@@ -596,12 +741,7 @@ export function ReportPage({
       {!r.branchWork && (
         <p className="warn" role="alert">
           This server is running an older version. Open the current WhatShipped
-          server for branch commits, history and sharing.{" "}
-          {["8787", "8788"].includes(location.port) && (
-            <a className="plainLink" href="http://127.0.0.1:8789/reports">
-              Try port 8789 ↗
-            </a>
-          )}
+          server for branch commits, history and sharing.
         </p>
       )}
       {r.sync.branchGaps?.length ? (
@@ -659,7 +799,7 @@ export function ReportPage({
       )}
       <div className="rdGrid">
         <Timeline {...{ r, d, open, selectDay }} />
-        <Stories {...{ r, d, open }} />
+        <Stories {...{ r, d, open, correct }} />
       </div>
       <section className="box rdEnd">
         <div className="rdRow">
@@ -671,6 +811,7 @@ export function ReportPage({
           )}
         </div>
         <p>{d.closing}</p>
+        <Sources links={d.closingCitations} />
         {r.goal.objective && (
           <a
             className="rdObjective"
