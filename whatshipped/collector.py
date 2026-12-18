@@ -6,6 +6,7 @@ from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from . import store
+from .context import collect_context
 from .repository import identify, project_plan
 from .source import GitHub, clean, utc
 
@@ -38,6 +39,7 @@ def details(api, row):
             author=(r["user"] or {}).get("login"),
             at=r.get("submitted_at"),
             state=r["state"],
+            text=clean(r.get("body"), 480),
             url=r["html_url"],
         )
         for r in api.pages(f"/pulls/{n}/reviews")
@@ -232,6 +234,7 @@ def collect(db, config, phase=lambda _: None, *, api=None, full=False, account=N
         goals = pool.submit(pages, "/milestones", state="all")
         branches = pool.submit(pages, "/branches")
         identity = pool.submit(api.get, "/user")
+        research = pool.submit(collect_context, api, since)
         refs = {b["name"]: b["commit"]["sha"] for b in branches.result()}
         head = refs.get(branch, "")
         if refs and not head:
@@ -266,6 +269,7 @@ def collect(db, config, phase=lambda _: None, *, api=None, full=False, account=N
                 url=i["html_url"],
                 state=i["state"],
                 created=i["created_at"],
+                updated=i["updated_at"],
                 closed=i["closed_at"],
                 goal=milestone(i),
                 assignees=[a["login"] for a in i.get("assignees", [])],
@@ -320,6 +324,7 @@ def collect(db, config, phase=lambda _: None, *, api=None, full=False, account=N
         issues=list(tickets.values()),
         mainline=first,
         goal=plan,
+        research=research.result(),
         updated=[
             p["number"]
             for p in prs

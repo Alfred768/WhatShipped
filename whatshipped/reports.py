@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from statistics import median
 from zoneinfo import ZoneInfo
 
-from . import edition, store
+from . import edition, store, evidence as sources
 from .contributions import technical_brief
 from .delivery import local, monday, raw_groups, summarize, work
 from .periods import calendar, span
@@ -171,7 +171,15 @@ def selected_brief(r, period, scope, contributor, changes, total, db, model):
 
 
 def project(
-    r, period=None, scope="all", contributor=None, *, db=None, model=None, editor=None
+    r,
+    period=None,
+    scope="all",
+    contributor=None,
+    *,
+    db=None,
+    model=None,
+    editor=None,
+    audience=None,
 ):
     zone = r["zone"]
     today = local(r["asOf"], zone)
@@ -423,6 +431,7 @@ def project(
     view = dict(
         branchWork=list(in_flight.values()),
         repo=r["repo"],
+        audience=sources.role(scope, audience),
         branch=r["branch"],
         viewer=r["viewer"],
         head=r["head"],
@@ -475,7 +484,23 @@ def project(
         ),
     )
 
-    view["edition"] = edition.build(view, db, editor)
+    corrections = r.get("corrections", {}).get(sources.selection(view), {})
+    view["edition"] = edition.build(
+        view, db, editor, r.get("research", {}), corrections
+    )
+    doc = view["edition"]
+    # An editorial request has one writer. Legacy standalone brief requests remain supported.
+    if doc["ai"] or doc["agent"]["excluded"]:
+        view["needsBrief"] = False
+        view["summary"] = doc["overview"]
+    if corrections:
+        held = {
+            i
+            for item in view["edition"]["items"]
+            if item.get("dispute")
+            for i in item["ids"]
+        }
+        view["technicalContributions"] = [t for t in technical if t["id"] not in held]
     return view
 
 
@@ -501,6 +526,12 @@ def markdown(view):
             if e["kind"] in ("prCommit", "review"):
                 participation_by_pr[e["id"]].append(e)
     doc = view["edition"]
+
+    def references(rows):
+        return " ".join(f"[{plain(v['label'])}]({v['url']})" for v in rows)
+
+    if view.get("audience"):
+        scope += " · " + sources.ROLES[view["audience"]] + " perspective"
     daily = view["period"].startswith("daily")
     cadence = "Daily" if daily else "Weekly"
     peak = doc["labels"][doc["peak"]] if doc["peak"] is not None else "—"
@@ -510,7 +541,7 @@ def markdown(view):
         "",
         "**DeepSeek summary**" if doc["ai"] else "**Activity summary**",
         "",
-        plain(doc["overview"]),
+        plain(doc["overview"]) + " " + references(doc.get("overviewCitations", [])),
         "",
         " · ".join(
             [
@@ -574,7 +605,11 @@ def markdown(view):
                 f"- **{plain(row['title'])}**"
                 + (f" — {detail}" if row["detail"] else "")
             )
-            facts = []
+            facts = [
+                references(row.get("citations", [])),
+                references(row.get("checks", [])),
+            ]
+            facts = [f for f in facts if f]
             if row["commits"]:
                 people = ", ".join("@" + plain(who) for who in row["commitAuthors"])
                 facts.append(
@@ -672,7 +707,7 @@ def markdown(view):
             "",
             "## Summary",
             "",
-            plain(doc["closing"]),
+            plain(doc["closing"]) + " " + references(doc.get("closingCitations", [])),
             "",
             "**Contributors** · "
             + (

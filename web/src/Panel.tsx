@@ -133,8 +133,9 @@ function Repositories({ selectRepo, open, r }: Props) {
       <p>
         Your GitHub identity stays the same when you add a public project.
         Import the current week and four previous weeks. Selected public PR,
-        issue and commit metadata goes to DeepSeek for summaries. No source
-        files or write access required.
+        issue and commit metadata, linked public discussions and workflow
+        results go to DeepSeek for summaries. No source files or write access
+        required.
       </p>
       {error && <p role="alert">{error}</p>}
       <div className="dialogFoot">
@@ -641,6 +642,31 @@ export function Panel(props: Props) {
                 {r.sync.calls} requests · {r.sync.tokens.toLocaleString()}{" "}
                 tokens · {r.sync.hits} cache hits
               </p>
+              {r.edition?.agent && (
+                <section className="wsResearch">
+                  <h4>{r.edition.agent.runtime} · Report research</h4>
+                  <p>
+                    {r.edition.agent.skills.join(" · ")} ·{" "}
+                    {r.edition.agent.skillVersion}
+                  </p>
+                  <p>
+                    {Object.entries(r.edition.agent.coverage)
+                      .map(([k, v]) => k + " " + v)
+                      .join(" · ") ||
+                      "Earlier snapshot · no supplementary feeds"}
+                  </p>
+                  {r.edition.agent.trace.map((entry, i) => (
+                    <div key={i}>
+                      <code>{entry.tool}</code> · {entry.items.length} items ·{" "}
+                      {entry.refs.length} sources
+                    </div>
+                  ))}
+                  <p>
+                    Only records matching the selected scope and period can be
+                    cited. Missing evidence leaves rollout unconfirmed.
+                  </p>
+                </section>
+              )}
               <h4>Selected report</h4>
               {!r.receipts.length && (
                 <p>No model receipt for this selection.</p>

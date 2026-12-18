@@ -11,6 +11,9 @@ import { Workspace, Controls, type Page } from "./Workspace";
 import {
   api,
   dailyPeriod,
+  defaultAudience,
+  type Audience,
+  type Correction,
   params,
   selectedScope,
   scopeParams,
@@ -30,13 +33,43 @@ function App({ accountId }: { accountId: number }) {
   const [r, setReport] = useState<Report>();
   const [fixed, setFixed] = useState<number>();
   const [period, setPeriod] = useState("");
-  const [scope, setScope] = useState("all");
+  const [scope, chooseScope] = useState("all");
+  const [audience, chooseAudience] = useState<Audience>("engineering-manager");
+  function setScope(next: string) {
+    chooseScope(next);
+    chooseAudience(defaultAudience(next));
+  }
   const [page, setPage] = useState<Page>("reports");
   const plan = page === "plan";
   const [trail, setTrail] = useState<View[]>([]);
   const view = trail.at(-1);
   function open(next?: View) {
     setTrail((old) => (next ? [...old, next] : []));
+  }
+  async function correct(
+    fingerprint: string,
+    reason: Correction,
+    note: string,
+  ) {
+    if (!r || saving) return;
+    setSaving(true);
+    try {
+      await api("report/correction?" + params(r), {
+        fingerprint,
+        reason,
+        note,
+      });
+      tell(
+        reason === "undo"
+          ? "Restored for analysis"
+          : "Source retained · summary updated separately",
+      );
+      refresh();
+    } catch (e) {
+      fail(String(e));
+    } finally {
+      setSaving(false);
+    }
   }
   async function rate(useful: boolean | null) {
     if (!r?.edition) return;
@@ -97,6 +130,7 @@ function App({ accountId }: { accountId: number }) {
       repo: status.repo,
       version: String(version),
       ...scopeParams(scope),
+      audience,
     });
     if (period) args.set("period", period);
     api<Report>("report?" + args)
@@ -173,6 +207,7 @@ function App({ accountId }: { accountId: number }) {
     fixed,
     reporting,
     scope,
+    audience,
     period,
     repo,
     status?.repo,
@@ -280,7 +315,8 @@ function App({ accountId }: { accountId: number }) {
     !!fixed ||
     r.version !== status.version ||
     saving ||
-    selectedScope(r) !== scope;
+    selectedScope(r) !== scope ||
+    (r.audience && r.audience !== audience);
   return (
     <>
       <Workspace {...{ page, go, open, r, status }} onSync={sync}>
@@ -326,7 +362,17 @@ function App({ accountId }: { accountId: number }) {
         ) : (
           <>
             <Controls
-              {...{ r, scope, setScope, status, selectRepo, plan, setPeriod }}
+              {...{
+                r,
+                scope,
+                setScope,
+                status,
+                selectRepo,
+                plan,
+                setPeriod,
+                audience,
+                chooseAudience,
+              }}
             />
             {plan ? (
               <Plan r={r} open={open} vote={fixedView ? undefined : vote} />
@@ -335,6 +381,7 @@ function App({ accountId }: { accountId: number }) {
                 r={r}
                 open={open}
                 rate={fixedView ? undefined : rate}
+                correct={fixedView || r.needsBrief ? undefined : correct}
                 showPlan={() => go("plan")}
                 selectDay={(d) => {
                   setPeriod("daily-" + d);

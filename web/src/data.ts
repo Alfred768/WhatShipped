@@ -89,7 +89,21 @@ export type Contributor = {
   branchCommits?: number;
   opened: number;
 };
+export const audiences = {
+  engineer: "Engineer",
+  "engineering-manager": "Engineering manager",
+  "product-manager": "Product manager",
+} as const;
+export type Audience = keyof typeof audiences;
+export const defaultAudience = (scope: string): Audience =>
+  scope === "all" ? "engineering-manager" : "engineer";
+export type Citation = { ref: string; label: string; url: string };
+export type Correction = "attribution" | "period" | "unsupported" | "undo";
 export type Story = {
+  fingerprint?: string;
+  dispute?: Correction;
+  citations?: Citation[];
+  checks?: { label: string; url: string; at: string }[];
   number: number;
   ids: string[];
   sources: {
@@ -111,6 +125,16 @@ export type Story = {
   milestones: string[];
 };
 export type Edition = {
+  agent?: {
+    runtime: string;
+    skills: string[];
+    skillVersion: string;
+    excluded: number;
+    coverage: Record<string, string>;
+    trace: { tool: string; items: number[]; refs: string[] }[];
+  };
+  overviewCitations?: Citation[];
+  closingCitations?: Citation[];
   bins: number[];
   labels: string[];
   peak: number | null;
@@ -135,6 +159,7 @@ export type BranchWork = {
   shas: string[];
 };
 export type Report = {
+  audience?: Audience;
   branchWork?: BranchWork[];
   saved?: boolean;
   edition?: Edition;
@@ -219,6 +244,7 @@ export type Report = {
   }[];
 };
 export type Status = {
+  reportAgent?: boolean;
   version: number;
   busy: boolean;
   error: string;
@@ -502,6 +528,7 @@ export const params = (r: Report) =>
     version: String(r.version),
     period: r.period,
     ...scopeParams(selectedScope(r)),
+    ...(r.audience ? { audience: r.audience } : {}),
   }).toString();
 let accountId: number | null = null;
 export function bindAccount(id: number | null) {

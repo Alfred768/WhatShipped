@@ -12,6 +12,13 @@
 | Planned vs shipped | [Plan.tsx](../web/src/Plan.tsx) · [LocalMilestone.tsx](../web/src/LocalMilestone.tsx) | A local plan can exist without changing GitHub. Rejecting a suggestion preserves the original work. |
 | History and sharing | [Panel.tsx](../web/src/Panel.tsx) · [History.tsx](../web/src/History.tsx) | Pick a date in the sidebar. Compare versions inside **View Report**. Check the Markdown preview before sharing. |
 
+## Report agent checks
+
+1. Keep the repository, week and contributors fixed. Select **Product manager** under **Write for**. Check the byline, source links, unchanged merge count and Markdown preview.
+2. Switch to **My work**. The reader defaults to **Engineer**. A review-only contribution links to the review, with no new merge credit.
+3. Flag a finding for the wrong reporting period. Confirm the summary excludes it and the activity count stays fixed. Select **Undo**, then compare versions in the report.
+4. Open the **DeepSeek** badge to inspect role instructions, source availability and the tools used. A report from before the upgrade may need a fresh sync for the new evidence feeds.
+
 ## December 13 follow-up
 
 In a Dec 7–13 weekly snapshot of this project, **All contributors** showed 45 events, **My work** for the repository owner showed 37 and selecting `@codex` showed eight. The Friday and Saturday reports for `@codex` contained two and six events. The weekly report credited zero authored merges to that contributor.

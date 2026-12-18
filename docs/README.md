@@ -7,6 +7,7 @@ Start with one weekly report. Pick a claim, follow the evidence to GitHub and ex
 | I want to… | Open | What to look for |
 | --- | --- | --- |
 | Understand the backend | [Engineering walkthrough](engineering-walkthrough.md#how-one-update-moves-through-the-backend) | Trace a sync from FastAPI to GitHub, SQLite, model validation and the report. |
+| Trace a report claim | [Report agent](engineering-walkthrough.md#how-the-report-agent-investigates-a-question) · [Role instructions](../skills) | Compare the three readers, check citations and reproduce a correction. |
 | Understand the interface | [Frontend and design QA](design-qa.md) | Map screens to React components and replay the checks for dates, scope, evidence and sharing. |
 | Find a decision or a bug | [Product feedback](../README.md#feedback-that-changed-the-design) · [Closed issues](https://github.com/Alfred768/WhatShipped/issues?q=is%3Aissue+is%3Aclosed) | Follow the observation to a fix, a test and a merged PR. |
 | Choose the next improvement | [Open issues](https://github.com/Alfred768/WhatShipped/issues) | GitHub holds current status, reproduction steps and acceptance checks. |

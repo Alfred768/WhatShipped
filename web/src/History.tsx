@@ -86,6 +86,7 @@ export function ReportHistory({
   const args = new URLSearchParams({
     repo: r.repo,
     ...scopeParams(selectedScope(r)),
+    ...(r.audience ? { audience: r.audience } : {}),
   });
   if (versions) args.set("period", r.period);
   const { data, error } = useList<CalendarEntry | Version>(
